@@ -1,0 +1,55 @@
+# === Python ignores ===
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pkl
+*.db
+*.sqlite3
+
+# Virtual environment folders
+venv/
+env/
+.venv/
+.env/
+ENV/
+*.env
+.env
+
+# Source data: downloaded locally, never committed (publishers' own terms apply)
+data/
+
+# Logs
+*.log
+logs/
+
+# IDE settings
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Secret / private keys
+*secret*.json
+*key*.json
+
+# Deployment / containers
+*.pid
+*.sock
+*.crt
+*.pem
+
+# Coverage / test artifacts
+*.coverage
+htmlcov/
+
+# Cache folders
+.cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Docker-related
+docker-compose.override.yml

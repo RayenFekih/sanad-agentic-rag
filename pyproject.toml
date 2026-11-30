@@ -1,0 +1,14 @@
+[project]
+name = "sanad-agentic-rag"
+version = "0.1.0"
+description = "Agentic RAG over Islamic sources, with grounded and referenced answers"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "ruff>=0.16.6",
+]
