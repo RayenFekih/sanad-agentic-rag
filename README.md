@@ -4,12 +4,12 @@ An open-source agentic RAG over Islamic sources, built so that other projects ca
 grounded, referenced retrieval and answers. The agentic design is there to improve accuracy and
 reliability on sensitive material.
 
-> **Status:** project setup. Nothing is usable yet.
+> **Status:** early. Source files can be loaded into a local database. There is no search yet.
 
 ## Scope of the first version
 
 - **Content:** the Quran, tafsir and hadith. Fiqh comes later.
-- **Planned sources:** [QuranEnc.com](https://quranenc.com) and
+- **Sources:** [QuranEnc.com](https://quranenc.com), [Tanzil](https://tanzil.net) and
   [HadeethEnc.com](https://hadeethenc.com). HadeethEnc is a curated selection, not the complete
   hadith collections.
 - **Language:** Arabic first.
@@ -24,7 +24,42 @@ reliability on sensitive material.
 - **Every claim needs a reference.** When the evidence is not enough, the answer should say so.
 - **Gradings are reported, never inferred.** A missing grade is shown as missing.
 
-These are design goals. None of them is implemented yet.
+These are design goals. So far only the storage side exists: source text is stored as published.
+
+## Loading the data
+
+No source data is included. Download these files yourself, under each publisher's own terms:
+
+| Dataset | File to download | From |
+|---|---|---|
+| `quran-uthmani` | Uthmani text, `Quran_text.csv` (inside `Hafs_20.zip`) | [QuranEnc.com](https://quranenc.com) |
+| `tafsir-muyassar` | Arabic al-Muyassar tafsir, SQLite (`arabic_moyassar.sqlite`) | [QuranEnc.com](https://quranenc.com) |
+| `quran-simple` | Simple Minimal text, SQL dump (`quran-simple-min.sql`) | [Tanzil](https://tanzil.net/download/) |
+| `hadith` | Arabic hadith, SQLite (`ar.sqlite`) | [HadeethEnc.com](https://hadeethenc.com) |
+
+Then load each one. `--version` is the version the publisher shows and `--retrieved` is your
+download date; type `unknown` if you do not have it. The Tanzil version is read from the file.
+
+```bash
+uv run sanad-agentic-rag ingest quran-uthmani --file data/raw/quranenc/Quran_text.csv --version unknown --retrieved unknown
+uv run sanad-agentic-rag ingest quran-simple --file data/raw/tanzil/quran-simple-min.sql --retrieved unknown
+uv run sanad-agentic-rag ingest tafsir-muyassar --file data/raw/quranenc/arabic_moyassar.sqlite --version unknown --retrieved unknown
+uv run sanad-agentic-rag ingest hadith --file data/raw/hadeethenc/ar.sqlite --version unknown --retrieved unknown
+```
+
+The database is written to `data/sanad.db`. Change it with `--db`, or set `SANAD_DATABASE_PATH` in
+the environment or in a `.env` file (see [.env.example](.env.example)). Loading a file again replaces
+that dataset only, and a file that fails validation leaves the stored data as it was.
+
+The Uthmani text is for display. The Tanzil text is for matching and is not meant to be shown.
+
+## Attribution
+
+- Quran text (Uthmani) and al-Muyassar tafsir: **Source: QuranEnc.com**
+- Hadith: **Source: HadeethEnc.com**
+- Modern-spelling Quran text: **[Tanzil Project](https://tanzil.net)**, Creative Commons
+  Attribution 3.0. The text may not be changed. Its copyright notice is stored in the database
+  next to the text, and updates are listed at [tanzil.net/updates](https://tanzil.net/updates/).
 
 ## Development
 
@@ -34,6 +69,7 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run ruff check .
 uv run ruff format .
+uv run pytest
 ```
 
 ## License

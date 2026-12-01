@@ -19,6 +19,9 @@ ENV/
 # Source data: downloaded locally, never committed (publishers' own terms apply)
 data/
 
+# Exploration notebooks: their outputs contain source text
+notebooks/
+
 # Logs
 *.log
 logs/
