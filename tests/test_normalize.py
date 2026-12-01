@@ -1,6 +1,11 @@
 import pytest
 
-from sanad_agentic_rag.normalize import BASMALA, ayah_matching_copy, matching_copy
+from sanad_agentic_rag.normalize import (
+    BASMALA,
+    ayah_matching_copy,
+    embedding_copy,
+    matching_copy,
+)
 
 
 @pytest.mark.parametrize(
@@ -18,6 +23,43 @@ from sanad_agentic_rag.normalize import BASMALA, ayah_matching_copy, matching_co
 )
 def test_matching_copy(text, expected):
     assert matching_copy(text) == expected
+
+
+def code(*points: int) -> str:
+    return "".join(map(chr, points))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A pause mark leaves no double space; newlines, tabs and no-break spaces collapse.
+        (f"ذهب {code(0x06DA)} الولد", "ذهب الولد"),
+        (f"  ذهب\n\tالولد{code(0xA0)}الصغير ", "ذهب الولد الصغير"),
+        # Zero-width, direction and private-use characters are deleted.
+        (f"{code(0x200C)}ذهب{code(0x200F)} الولد{code(0xF020)}", "ذهب الولد"),
+        # A prefix joined to a quoted word by tatweel is rejoined.
+        ("وصلنا بـ«تونس» أمس", "وصلنا بتونس أمس"),
+        ('وصلنا بـ "تونس" أمس', "وصلنا بتونس أمس"),
+        ("قال «تونس»", "قال «تونس»"),
+        # Persian letters and Arabic-Indic digits are unified.
+        (f"{code(0x06A9)}تاب {code(0x0661, 0x0662)}", "كتاب 12"),
+        # Letters and punctuation stay.
+        ("أين ذهبَ إلى؟", "أين ذهب إلى؟"),
+    ],
+)
+def test_embedding_copy(text, expected):
+    assert embedding_copy(text) == expected
+
+
+def test_salutation_character_is_written_out():
+    assert embedding_copy(f"الرجل{code(0xFDFA)} قال").split() == [
+        "الرجل",
+        "صلى",
+        "الله",
+        "عليه",
+        "وسلم",
+        "قال",
+    ]
 
 
 def test_basmala_is_left_out_of_a_first_ayah():

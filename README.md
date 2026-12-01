@@ -53,6 +53,18 @@ that dataset only, and a file that fails validation leaves the stored data as it
 
 The Uthmani text is for display. The Tanzil text is for matching and is not meant to be shown.
 
+## Reviewing the retrieval test set
+
+`eval/questions.jsonl` holds draft questions and the IDs of the records expected to answer them.
+Review them in the browser, with the database loaded:
+
+```bash
+uv run sanad-agentic-rag review
+```
+
+Verdicts are saved to `eval/judgments.jsonl` on every click. Neither file contains source text.
+The set measures retrieval only, not religious correctness.
+
 ## Attribution
 
 - Quran text (Uthmani) and al-Muyassar tafsir: **Source: QuranEnc.com**

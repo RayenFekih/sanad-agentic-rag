@@ -1,12 +1,14 @@
-"""Command line: `sanad-agentic-rag ingest <dataset> --file <path>`."""
+"""Command line: `sanad-agentic-rag ingest ...` and `sanad-agentic-rag review`."""
 
 import argparse
 import hashlib
 import sqlite3
 import sys
+import webbrowser
 from pathlib import Path
 
 from sanad_agentic_rag.config import Settings
+from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import Dataset, SourceStamp
@@ -33,6 +35,13 @@ def _parser() -> argparse.ArgumentParser:
             "--retrieved", required=True, help="download date YYYY-MM-DD, or 'unknown'"
         )
         sub.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+
+    review = commands.add_parser("review", help="review the retrieval test set in the browser")
+    review.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    review.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
+    review.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+    review.add_argument("--port", type=int, default=8765)
+    review.add_argument("--no-browser", action="store_true", help="do not open the page")
     return parser
 
 
@@ -80,8 +89,34 @@ def ingest(
     return summary, warnings
 
 
+def serve_review(args: argparse.Namespace) -> int:
+    try:
+        db = args.db or Settings().database_path
+        if not db.is_file():
+            raise ValueError(f"no database at {db}; run the ingest commands first")
+        with Store(db) as store:
+            loaded = Review(store, args.questions, args.judgments)
+        server = make_server(loaded, args.port)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(f"cannot start the review: {error}", file=sys.stderr)
+        return 1
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"review page: {url}  (Ctrl+C to stop; every click is already saved)")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "review":
+        return serve_review(args)
     try:
         db = args.db or Settings().database_path
         summary, warnings = ingest(

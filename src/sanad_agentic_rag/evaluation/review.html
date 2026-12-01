@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test set review</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #2f7d5b; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 820px; margin: 0 auto; padding: 16px 16px 120px; }
+  header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+  progress { width: 100%; accent-color: var(--accent); }
+  .ar { direction: rtl; text-align: right; font-family: "Amiri", "Traditional Arabic", serif; white-space: pre-wrap; }
+  #question { font-size: 26px; font-weight: 700; margin: 16px 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .card h3 { margin: 12px 0 4px; font-size: 13px; opacity: .65; font-weight: 600; }
+  .card h3:first-child { margin-top: 0; }
+  .card .ar { font-size: 21px; line-height: 1.9; }
+  footer { position: fixed; inset: auto 0 0 0; background: Canvas; border-top: 1px solid var(--line); padding: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  #verdicts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.chosen { background: var(--accent); border-color: var(--accent); color: white; }
+  textarea { width: 100%; box-sizing: border-box; font-size: 22px; }
+  .dropped #question, .dropped .card { opacity: .45; text-decoration: line-through; }
+  #error { color: #c0392b; }
+</style>
+</head>
+<body>
+<header>
+  <span id="where"></span>
+  <span id="count"></span>
+</header>
+<progress id="progress" value="0" max="1"></progress>
+<div id="error"></div>
+<main id="main">
+  <div id="question" class="ar" lang="ar"></div>
+  <div id="editor" hidden>
+    <textarea id="text" class="ar" lang="ar" rows="3"></textarea>
+    <button id="save">Save (Ctrl+Enter)</button>
+    <button id="cancel">Cancel (Esc)</button>
+  </div>
+  <div id="record" class="card"></div>
+</main>
+<footer>
+  <button id="back">&larr; Back</button>
+  <span id="verdicts"></span>
+  <button id="next">Next &rarr;</button>
+  <button id="edit">Edit question (E)</button>
+  <button id="drop">Drop question (D)</button>
+  <button id="todo">Next unreviewed (N)</button>
+</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+let data, steps = [], index = 0;
+const verdicts = new Map();
+const key = (step) => step.q.id + "|" + step.doc;
+
+const CHOICES = {
+  record: [["relevant", "1 Relevant"], ["not", "2 Not relevant"], ["skip", "3 Skip"]],
+  none: [["unanswerable", "1 Correct: should not be answered"], ["answerable", "2 It can be answered"], ["skip", "3 Skip"]],
+};
+
+function add(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text ?? "";
+  if (className) element.className = className;
+  if (className === "ar") element.lang = "ar";
+  parent.append(element);
+  return element;
+}
+
+function section(card, heading, text) {
+  add(card, "h3", heading);
+  add(card, "div", text, "ar");
+}
+
+function show() {
+  const step = steps[index];
+  const q = step.q;
+  closeEditor();
+  $("question").textContent = q.question;
+  $("main").className = q.status === "dropped" ? "dropped" : "";
+  $("drop").textContent = q.status === "dropped" ? "Restore question (D)" : "Drop question (D)";
+  $("where").textContent = `${q.id} · ${q.level} · record ${step.n} of ${step.of}` +
+    (q.status === "dropped" ? " · DROPPED" : "");
+  const open = steps.filter((s) => s.q.status !== "dropped");
+  const done = open.filter((s) => verdicts.has(key(s))).length;
+  $("count").textContent = `${done} of ${open.length} reviewed`;
+  $("progress").max = open.length || 1;
+  $("progress").value = done;
+
+  const card = $("record");
+  card.replaceChildren();
+  const r = data.records[step.doc];
+  if (!r) {
+    add(card, "p", "This question is meant to have no answer: no evidence in the sources, or it asks for a ruling.");
+  } else if (r.kind === "quran") {
+    for (const ayah of r.ayat) section(card, `Quran ${ayah.ref}`, ayah.uthmani);
+    section(card, "al-Muyassar" + (r.ayat.length > 1 ? " (one passage for these ayat)" : ""), r.tafsir);
+  } else {
+    section(card, `Hadith ${r.ref}`, r.text);
+    section(card, "Explanation", r.explanation);
+    section(card, "Grade and attribution", [r.grade, r.attribution].filter(Boolean).join("\n"));
+  }
+
+  $("verdicts").replaceChildren();
+  for (const [value, label] of CHOICES[r ? "record" : "none"]) {
+    const button = add($("verdicts"), "button", label, verdicts.get(key(step)) === value ? "chosen" : "");
+    button.onclick = () => judge(value);
+  }
+  window.scrollTo(0, 0);
+}
+
+async function post(path, body) {
+  $("error").textContent = "";
+  const response = await fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).catch(() => null);
+  if (!response?.ok) {
+    $("error").textContent = response
+      ? "Not saved: " + (await response.json()).error
+      : "Not saved: the review server is not running.";
+    return null;
+  }
+  return response.json();
+}
+
+function move(by) {
+  index = Math.min(steps.length - 1, Math.max(0, index + by));
+  show();
+}
+
+function nextUnreviewed(from) {
+  for (let offset = 0; offset < steps.length; offset++) {
+    const i = (from + offset) % steps.length;
+    if (steps[i].q.status !== "dropped" && !verdicts.has(key(steps[i]))) { index = i; return show(); }
+  }
+  $("error").textContent = "Everything is reviewed.";
+  show();
+}
+
+async function judge(verdict) {
+  const step = steps[index];
+  const saved = await post("/api/judge", { question_id: step.q.id, doc: step.doc, verdict });
+  if (!saved) return;
+  step.q.status = saved.status;
+  verdicts.set(key(step), verdict);
+  move(1);
+}
+
+async function toggleDrop() {
+  const q = steps[index].q;
+  const saved = await post("/api/question", { id: q.id, status: q.status === "dropped" ? "pending" : "dropped" });
+  if (saved) { q.status = saved.status; show(); }
+}
+
+function openEditor() {
+  $("text").value = steps[index].q.question;
+  $("editor").hidden = false;
+  $("question").hidden = true;
+  $("text").focus();
+}
+
+function closeEditor() {
+  $("editor").hidden = true;
+  $("question").hidden = false;
+}
+
+async function saveQuestion() {
+  const q = steps[index].q;
+  const saved = await post("/api/question", { id: q.id, question: $("text").value });
+  if (saved) { q.question = saved.question; show(); }
+}
+
+$("back").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+$("edit").onclick = openEditor;
+$("drop").onclick = toggleDrop;
+$("todo").onclick = () => nextUnreviewed(index + 1);
+$("save").onclick = saveQuestion;
+$("cancel").onclick = closeEditor;
+
+// event.code names the physical key, so shortcuts also work with an Arabic keyboard layout.
+document.addEventListener("keydown", (event) => {
+  if (!$("editor").hidden) {
+    if (event.key === "Escape") closeEditor();
+    if (event.key === "Enter" && event.ctrlKey) saveQuestion();
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey || !data) return;
+  const choice = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[event.code];
+  if (choice !== undefined && !event.repeat) $("verdicts").children[choice].click();
+  else if (event.code === "ArrowLeft") move(-1);
+  else if (event.code === "ArrowRight") move(1);
+  else if (event.code === "KeyE") openEditor();
+  else if (event.code === "KeyD") toggleDrop();
+  else if (event.code === "KeyN") nextUnreviewed(index + 1);
+  else return;
+  event.preventDefault();
+});
+
+fetch("/api/data").then((r) => r.json()).then((loaded) => {
+  data = loaded;
+  for (const q of data.questions) {
+    const docs = q.relevant.length ? q.relevant : [""];
+    docs.forEach((doc, i) => steps.push({ q, doc, n: i + 1, of: docs.length }));
+  }
+  for (const j of data.judgments) verdicts.set(j.question_id + "|" + j.doc, j.verdict);
+  nextUnreviewed(0);
+});
+</script>
+</body>
+</html>

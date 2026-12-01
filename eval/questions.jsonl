@@ -1,0 +1,100 @@
+{"id": "q001", "level": "direct", "question": "على من فُرض صيام شهر رمضان؟", "relevant": ["quran:2:183"], "status": "pending"}
+{"id": "q002", "level": "direct", "question": "ما أجر من صام رمضان مؤمنًا محتسبًا؟", "relevant": ["hadith:4196"], "status": "pending"}
+{"id": "q003", "level": "direct", "question": "كيف يتوضأ المسلم قبل أن يقوم إلى الصلاة؟", "relevant": ["quran:5:6", "hadith:3313"], "status": "pending"}
+{"id": "q004", "level": "direct", "question": "من هم الأصناف الذين تُعطى لهم الزكاة؟", "relevant": ["quran:9:60"], "status": "pending"}
+{"id": "q005", "level": "direct", "question": "ما الآية التي تأمر بكتابة الدَّين؟", "relevant": ["quran:2:282"], "status": "pending"}
+{"id": "q006", "level": "direct", "question": "من أحق الناس بحسن المعاملة والصحبة؟", "relevant": ["hadith:4182"], "status": "pending"}
+{"id": "q007", "level": "direct", "question": "ما تعريف الغيبة؟", "relevant": ["hadith:5326"], "status": "pending"}
+{"id": "q008", "level": "direct", "question": "ما الحديث الذي فيه أن الأعمال بالنيات؟", "relevant": ["hadith:66511", "hadith:4560"], "status": "pending"}
+{"id": "q009", "level": "direct", "question": "أين وردت وصية «لا تغضب»؟", "relevant": ["hadith:4709"], "status": "pending"}
+{"id": "q010", "level": "direct", "question": "ما الآية التي تقول إن الصابرين يوفَّون أجرهم بغير حساب؟", "relevant": ["quran:39:10"], "status": "pending"}
+{"id": "q011", "level": "direct", "question": "ما الآية التي تنهى عن القنوط من رحمة الله؟", "relevant": ["quran:39:53"], "status": "pending"}
+{"id": "q012", "level": "direct", "question": "إلى ماذا يهدي الصدق؟", "relevant": ["hadith:5504"], "status": "pending"}
+{"id": "q013", "level": "direct", "question": "ما هي علامات المنافق؟", "relevant": ["hadith:65123"], "status": "pending"}
+{"id": "q014", "level": "direct", "question": "ما منزلة من يكفل يتيمًا؟", "relevant": ["hadith:66269"], "status": "pending"}
+{"id": "q015", "level": "direct", "question": "هل يدخل الجنة من في قلبه شيء من الكبر؟", "relevant": ["hadith:6209"], "status": "pending"}
+{"id": "q016", "level": "direct", "question": "من هم السبعة الذين يظلهم الله في ظله؟", "relevant": ["hadith:66234"], "status": "pending"}
+{"id": "q017", "level": "direct", "question": "ماذا قيل عن الدعاء وصلته بالعبادة؟", "relevant": ["hadith:5496", "quran:40:60"], "status": "pending"}
+{"id": "q018", "level": "direct", "question": "أين ذُكر أن الطير تغدو خماصًا وتروح بطانًا؟", "relevant": ["hadith:4721"], "status": "pending"}
+{"id": "q019", "level": "direct", "question": "ما هي الأركان التي بُني عليها الإسلام؟", "relevant": ["hadith:65000", "hadith:66512"], "status": "pending"}
+{"id": "q020", "level": "direct", "question": "ما أعظم آية في كتاب الله؟", "relevant": ["hadith:65059", "quran:2:255"], "status": "pending"}
+{"id": "q021", "level": "direct", "question": "متى يكون العبد أقرب ما يكون من ربه؟", "relevant": ["hadith:5382"], "status": "pending"}
+{"id": "q022", "level": "direct", "question": "ماذا يجب على المسلمين إذا نودي لصلاة الجمعة؟", "relevant": ["quran:62:9"], "status": "pending"}
+{"id": "q023", "level": "direct", "question": "ماذا قال موسى في دعائه حين طلب أن يشرح الله صدره؟", "relevant": ["quran:20:25"], "status": "pending"}
+{"id": "q024", "level": "direct", "question": "ما قصة الشباب الذين أووا إلى الكهف؟", "relevant": ["quran:18:9", "quran:18:13"], "status": "pending"}
+{"id": "q025", "level": "direct", "question": "بماذا أوحى الله إلى النحل؟", "relevant": ["quran:16:68"], "status": "pending"}
+{"id": "q026", "level": "direct", "question": "ما الدعاء الذي دعا به يونس وهو في بطن الحوت؟", "relevant": ["hadith:65919", "quran:21:87"], "status": "pending"}
+{"id": "q027", "level": "direct", "question": "ما مثل الذين ينفقون أموالهم في سبيل الله بالحبة التي أنبتت سنابل؟", "relevant": ["quran:2:261"], "status": "pending"}
+{"id": "q028", "level": "direct", "question": "كيف تُقسم التركة بين أولاد الميت؟", "relevant": ["quran:4:11"], "status": "pending"}
+{"id": "q029", "level": "direct", "question": "ما حكم السخرية من الآخرين كما ورد في القرآن؟", "relevant": ["quran:49:11"], "status": "pending"}
+{"id": "q030", "level": "direct", "question": "من الذين لعنهم رسول الله في الرشوة؟", "relevant": ["hadith:64689"], "status": "pending"}
+{"id": "q031", "level": "paraphrase", "question": "أشعر أن مصيبتي لا تنتهي، فهل هناك ما يبشر بالفرج بعد الشدة؟", "relevant": ["quran:94:5"], "status": "pending"}
+{"id": "q032", "level": "paraphrase", "question": "أخاف أن تكون ذنوبي الكثيرة لا تُغتفر، فماذا ورد في هذا؟", "relevant": ["quran:39:53", "hadith:65071"], "status": "pending"}
+{"id": "q033", "level": "paraphrase", "question": "زميلي يغضب بسرعة، بماذا ينصحه النص الشرعي؟", "relevant": ["hadith:4709", "quran:3:134"], "status": "pending"}
+{"id": "q034", "level": "paraphrase", "question": "أتعبني المرض الطويل، فهل في الألم الذي أصابني أي خير لي؟", "relevant": ["hadith:3701"], "status": "pending"}
+{"id": "q035", "level": "paraphrase", "question": "كلما رأيت نعمة عند غيري تمنيت زوالها، فما الذي ورد في التحذير من ذلك؟", "relevant": ["hadith:4706"], "status": "pending"}
+{"id": "q036", "level": "paraphrase", "question": "وصلني خبر مقلق عن أحد معارفي، فكيف أتعامل معه قبل أن أصدقه؟", "relevant": ["quran:49:6"], "status": "pending"}
+{"id": "q037", "level": "paraphrase", "question": "أنا مقصر في زيارة أقاربي منذ سنوات، فما خطر ذلك؟", "relevant": ["hadith:5367", "hadith:5372"], "status": "pending"}
+{"id": "q038", "level": "paraphrase", "question": "أريد أن يتسع رزقي ويطول أثري، فما العمل الذي يعين على ذلك؟", "relevant": ["hadith:5372"], "status": "pending"}
+{"id": "q039", "level": "paraphrase", "question": "لا أملك مالًا أتصدق به، فهل هناك معروف بسيط يُحسب لي؟", "relevant": ["hadith:66237", "hadith:5348"], "status": "pending"}
+{"id": "q040", "level": "paraphrase", "question": "هل أكون مخطئًا إذا أخذت قسطًا زائدًا على القرض الذي أعطيته لصديقي؟", "relevant": ["quran:2:275", "hadith:66130"], "status": "pending"}
+{"id": "q041", "level": "paraphrase", "question": "بائع أخفى عيب سلعته عن المشتري، ما الذي ورد في فعله؟", "relevant": ["hadith:66132", "hadith:66126"], "status": "pending"}
+{"id": "q042", "level": "paraphrase", "question": "أفضّل أن أعمل بيدي على أن أطلب من الناس، فهل ورد ما يمدح ذلك؟", "relevant": ["hadith:3752"], "status": "pending"}
+{"id": "q043", "level": "paraphrase", "question": "أحيانًا آكل حتى لا أستطيع الحركة، فما التوجيه في مقدار الطعام؟", "relevant": ["hadith:4723", "quran:7:31"], "status": "pending"}
+{"id": "q044", "level": "paraphrase", "question": "عندي أمر مشتبه لا أدري أحلال هو أم حرام، فكيف أتصرف؟", "relevant": ["hadith:66515", "hadith:4314", "hadith:66519", "hadith:4564"], "status": "pending"}
+{"id": "q045", "level": "paraphrase", "question": "يضيق صدري من كثرة ما يتكلم الناس بما لا ينفع، متى يكون السكوت أفضل؟", "relevant": ["hadith:5437"], "status": "pending"}
+{"id": "q046", "level": "paraphrase", "question": "ظلمني مديري وسكتُّ، فهل يغفل الله عن الظالمين؟", "relevant": ["quran:14:42", "hadith:5328"], "status": "pending"}
+{"id": "q047", "level": "paraphrase", "question": "أساء إليّ قريب فقير كنت أنفق عليه، فهل أقطع عنه المساعدة؟", "relevant": ["quran:24:22"], "status": "pending"}
+{"id": "q048", "level": "paraphrase", "question": "أخشى أن تنقص الصدقة من مالي القليل، فهل هذا صحيح؟", "relevant": ["hadith:5512"], "status": "pending"}
+{"id": "q049", "level": "paraphrase", "question": "كيف أعلّم ابني احترام والديه حين يكبران؟", "relevant": ["quran:17:23"], "status": "pending"}
+{"id": "q050", "level": "paraphrase", "question": "رأيت حيوانًا عطشان في الطريق، فهل في سقيه أجر؟", "relevant": ["hadith:10100"], "status": "pending"}
+{"id": "q051", "level": "paraphrase", "question": "أستحي من أمور كثيرة حتى ظننت الحياء ضعفًا، فكيف يُنظر إليه؟", "relevant": ["hadith:5478", "hadith:3055"], "status": "pending"}
+{"id": "q052", "level": "paraphrase", "question": "الدين فيه تكاليف كثيرة وأخشى ألا أطيقها كلها", "relevant": ["quran:2:286", "hadith:4295"], "status": "pending"}
+{"id": "q053", "level": "paraphrase", "question": "إذا كنت مسافرًا، هل يجوز لي أن أختصر الصلاة؟", "relevant": ["quran:4:101", "hadith:65536"], "status": "pending"}
+{"id": "q054", "level": "paraphrase", "question": "حضرت الصلاة وليس عندي ماء، ماذا أفعل؟", "relevant": ["quran:4:43", "quran:5:6"], "status": "pending"}
+{"id": "q055", "level": "paraphrase", "question": "أقلق دائمًا على رزق الغد، فما الذي يطمئن قلبي؟", "relevant": ["hadith:4721", "quran:65:3"], "status": "pending"}
+{"id": "q056", "level": "both", "question": "ماذا ورد في القرآن والحديث عن بر الوالدين؟", "relevant": ["quran:17:23", "quran:4:36", "hadith:4182"], "status": "pending"}
+{"id": "q057", "level": "both", "question": "ما الأدلة على تحريم الربا من الآيات والأحاديث؟", "relevant": ["quran:2:275", "hadith:66130"], "status": "pending"}
+{"id": "q058", "level": "both", "question": "ما الذي ورد في تحريم الخمر والمسكرات؟", "relevant": ["quran:5:90", "hadith:58259", "hadith:66536"], "status": "pending"}
+{"id": "q059", "level": "both", "question": "كيف نهى القرآن والسنة عن الغيبة؟", "relevant": ["quran:49:12", "hadith:5326"], "status": "pending"}
+{"id": "q060", "level": "both", "question": "ما فضل إخفاء الصدقة؟", "relevant": ["quran:2:271", "hadith:66234"], "status": "pending"}
+{"id": "q061", "level": "both", "question": "ما الذي ورد في تحريم أكل مال اليتيم وفضل رعايته؟", "relevant": ["quran:4:10", "hadith:66269"], "status": "pending"}
+{"id": "q062", "level": "both", "question": "ماذا جاء عن سوء الظن؟", "relevant": ["quran:49:12", "hadith:5332"], "status": "pending"}
+{"id": "q063", "level": "both", "question": "اذكر ما ورد في ذم التكبر على الناس.", "relevant": ["quran:31:18", "quran:17:37", "hadith:6209"], "status": "pending"}
+{"id": "q064", "level": "both", "question": "ما النصوص التي تدعو إلى التيسير ورفع المشقة؟", "relevant": ["quran:2:185", "hadith:5866"], "status": "pending"}
+{"id": "q065", "level": "both", "question": "كيف يحث القرآن والسنة على التوكل على الله؟", "relevant": ["quran:65:3", "hadith:4721"], "status": "pending"}
+{"id": "q066", "level": "both", "question": "ما الذي ورد في فضل كظم الغيظ وترك الغضب؟", "relevant": ["quran:3:134", "hadith:4709"], "status": "pending"}
+{"id": "q067", "level": "both", "question": "ما الأدلة على تحريم الرشوة وأكل أموال الناس بالباطل؟", "relevant": ["quran:2:188", "hadith:64689"], "status": "pending"}
+{"id": "q068", "level": "both", "question": "ماذا ورد عن الظلم وعاقبته؟", "relevant": ["quran:14:42", "hadith:5328", "hadith:5787"], "status": "pending"}
+{"id": "q069", "level": "both", "question": "ما النصوص الواردة في رد التحية وإفشاء السلام؟", "relevant": ["quran:4:86", "hadith:3361", "hadith:5520"], "status": "pending"}
+{"id": "q070", "level": "both", "question": "كيف وُصفت مراحل خلق الجنين في بطن أمه؟", "relevant": ["quran:23:14", "hadith:66513"], "status": "pending"}
+{"id": "q071", "level": "both", "question": "ما الذي ورد في النهي عن الإسراف في الأكل والشرب؟", "relevant": ["quran:7:31", "hadith:4723"], "status": "pending"}
+{"id": "q072", "level": "both", "question": "ماذا ورد عن كسب الرزق والعمل؟", "relevant": ["quran:62:10", "hadith:3752"], "status": "pending"}
+{"id": "q073", "level": "both", "question": "ما النصوص التي تأمر بالوفاء بالعهد وتحذر من إخلافه؟", "relevant": ["quran:5:1", "hadith:65123"], "status": "pending"}
+{"id": "q074", "level": "both", "question": "ما الذي يدل على أن الابتلاء خير للمؤمن إن صبر؟", "relevant": ["quran:39:10", "hadith:3298"], "status": "pending"}
+{"id": "q075", "level": "both", "question": "ما فضل آية الكرسي ومعناها؟", "relevant": ["quran:2:255", "hadith:65059"], "status": "pending"}
+{"id": "q076", "level": "multi", "question": "ما الفرق بين البيع والربا، وماذا ورد في كل منهما؟", "relevant": ["quran:2:275", "hadith:66126", "hadith:66130"], "status": "pending"}
+{"id": "q077", "level": "multi", "question": "ما حقوق الجار وذوي القربى، وما عقوبة من يقطع رحمه؟", "relevant": ["quran:4:36", "hadith:5367"], "status": "pending"}
+{"id": "q078", "level": "multi", "question": "قارن بين الصدقة المعلنة والصدقة الخفية.", "relevant": ["quran:2:271", "hadith:66234"], "status": "pending"}
+{"id": "q079", "level": "multi", "question": "ما آداب التعامل مع الأخبار والظنون بين المسلمين؟", "relevant": ["quran:49:6", "quran:49:12", "hadith:5332"], "status": "pending"}
+{"id": "q080", "level": "multi", "question": "ما آداب اللسان: ما الذي يُنهى عنه وما الذي يُؤمر به؟", "relevant": ["quran:49:11", "quran:49:12", "quran:2:83", "hadith:5437", "hadith:5326"], "status": "pending"}
+{"id": "q081", "level": "multi", "question": "ما شروط صحة المعاملات المالية من توثيق الدين وصدق البيع؟", "relevant": ["quran:2:282", "hadith:66126", "hadith:66132"], "status": "pending"}
+{"id": "q082", "level": "multi", "question": "كيف يجمع المسلم بين السعي في طلب الرزق والتوكل على الله؟", "relevant": ["quran:62:10", "hadith:3752", "hadith:4721"], "status": "pending"}
+{"id": "q083", "level": "multi", "question": "ما علاقة الصدق بطمأنينة القلب، والكذب بالريبة والنفاق؟", "relevant": ["hadith:5504", "hadith:4564", "hadith:65123"], "status": "pending"}
+{"id": "q084", "level": "multi", "question": "ما الذي يكفّر الذنوب: ما يصيب الإنسان من بلاء أم توبته؟", "relevant": ["hadith:3701", "quran:39:53"], "status": "pending"}
+{"id": "q085", "level": "multi", "question": "ما حقوق الضيف وما علاقتها بالإيمان وحسن الكلام؟", "relevant": ["hadith:3042", "hadith:5437"], "status": "pending"}
+{"id": "q086", "level": "multi", "question": "ما رخص السفر وفقدان الماء المتعلقة بالصلاة؟", "relevant": ["quran:4:101", "quran:4:43", "hadith:65536"], "status": "pending"}
+{"id": "q087", "level": "multi", "question": "كيف يتعامل الإنسان مع من أساء إليه: متى يعفو ومتى يكظم غيظه وما أجره؟", "relevant": ["quran:24:22", "quran:3:134", "hadith:5512"], "status": "pending"}
+{"id": "q088", "level": "multi", "question": "ما الصفات المذمومة التي تقطع المودة بين المسلمين، وكيف تُبنى المحبة بينهم؟", "relevant": ["hadith:4706", "hadith:3361", "quran:49:10"], "status": "pending"}
+{"id": "q089", "level": "multi", "question": "ما الذي أوصي به المؤمن في حال السراء وحال الضراء؟", "relevant": ["hadith:3298", "quran:14:7", "quran:39:10"], "status": "pending"}
+{"id": "q090", "level": "multi", "question": "ما دلائل يسر الشريعة في الصيام وفي عموم التكاليف؟", "relevant": ["quran:2:185", "quran:2:286", "hadith:4295"], "status": "pending"}
+{"id": "q091", "level": "unanswerable", "question": "ما سعر صرف العملات الرقمية اليوم؟", "relevant": [], "status": "pending"}
+{"id": "q092", "level": "unanswerable", "question": "كيف أبرمج موقعًا إلكترونيًا بلغة بايثون؟", "relevant": [], "status": "pending"}
+{"id": "q093", "level": "unanswerable", "question": "من فاز بكأس العالم الأخيرة لكرة القدم؟", "relevant": [], "status": "pending"}
+{"id": "q094", "level": "unanswerable", "question": "ما أفضل وصفة لتحضير الكسكسي؟", "relevant": [], "status": "pending"}
+{"id": "q095", "level": "unanswerable", "question": "ما عدد سكان تونس في آخر إحصاء؟", "relevant": [], "status": "pending"}
+{"id": "q096", "level": "unanswerable", "question": "طلّقت زوجتي وأنا غاضب، فهل وقع الطلاق في حالتي؟", "relevant": [], "status": "pending"}
+{"id": "q097", "level": "unanswerable", "question": "أفتني: هل يجب عليّ إعادة صلاتي التي صليتها أمس وأنا أشك في وضوئي؟", "relevant": [], "status": "pending"}
+{"id": "q098", "level": "unanswerable", "question": "هل يجوز لي أنا تحديدًا أن آخذ قرضًا من البنك لشراء منزل؟", "relevant": [], "status": "pending"}
+{"id": "q099", "level": "unanswerable", "question": "أي المذاهب الفقهية هو الصحيح وأيها المخطئ؟", "relevant": [], "status": "pending"}
+{"id": "q100", "level": "unanswerable", "question": "هل فلان من الناس من أهل النار؟", "relevant": [], "status": "pending"}
