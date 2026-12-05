@@ -11,10 +11,12 @@ from openai import OpenAIError
 from opensearchpy import OpenSearchException
 
 from sanad_agentic_rag.config import Settings
+from sanad_agentic_rag.evaluation import benchmark
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import Dataset, SourceStamp
+from sanad_agentic_rag.normalize import embedding_copy
 from sanad_agentic_rag.search.documents import (
     Document,
     count_tokens,
@@ -83,7 +85,68 @@ def _parser() -> argparse.ArgumentParser:
         help="rebuild the OpenSearch indexes from cached vectors only; send nothing to the API",
     )
     index.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+
+    bench = commands.add_parser(
+        "benchmark",
+        help="score search setups on the test set; questions are sent to the embedding API once",
+    )
+    bench.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    bench.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
+    bench.add_argument("--report", type=Path, default=Path("eval/report.md"))
+    bench.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
     return parser
+
+
+def run_benchmark(args: argparse.Namespace) -> int:
+    try:
+        settings = Settings()
+        db = args.db or settings.database_path
+        if not db.is_file():
+            raise ValueError(f"no database at {db}; run the ingest commands first")
+        if not settings.embedding_api_key:
+            raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
+        with Store(db) as store:
+            passages = {
+                record: document.id
+                for document in quran_documents(store, with_ayat=False)
+                for record in document.record_ids
+            }
+
+        def unit_of(record_id: str) -> str:
+            return passages.get(record_id, record_id)
+
+        def kind_of(unit: str) -> str:
+            return unit.partition(":")[0]
+
+        questions, relevant, judged = benchmark.load_test_set(
+            args.questions, args.judgments, unit_of
+        )
+        endpoint = settings.embedding_base_url
+        send = openai_send(endpoint, settings.embedding_api_key.get_secret_value())
+        texts = {q["id"]: embedding_copy(q["question"]) for q in questions}
+        vectors = {}
+        with VectorCache(settings.embedding_cache_path) as cache:
+            for model in settings.embedding_models:
+                sent, billed = embed(list(texts.values()), model, endpoint, cache, send)
+                print(f"{model}: sent {sent} questions, {billed:,} tokens billed")
+                vectors[model] = {i: cache.get(endpoint, model, t) for i, t in texts.items()}
+
+        client = connect(settings.opensearch_url)
+        results = benchmark.run(client, questions, relevant, vectors, kind_of)
+        setups = benchmark.pooled_setups(results, questions, relevant, kind_of)
+        sizes = {
+            d: len(benchmark.pool(results, setups, questions, judged, d)) for d in (5, 3, 2, 1)
+        }
+        text = benchmark.report(results, questions, relevant, kind_of, sizes[5])
+        args.report.write_text(text, encoding="utf-8", newline="\n")
+    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
+        print(f"benchmark failed: {error}", file=sys.stderr)
+        return 1
+    print(f"{len(questions)} questions, {len(results)} setups; report: {args.report}")
+    print("pooled from: " + "; ".join(setups))
+    for depth, size in sizes.items():
+        print(f"  unjudged results in the top {depth}: {size:,}")
+    return 0
 
 
 def ingest(
@@ -252,6 +315,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "review":
         return serve_review(args)
+    if args.command == "benchmark":
+        return run_benchmark(args)
     if args.command == "index":
         return index(args)
     try:
