@@ -65,6 +65,15 @@ uv run sanad-agentic-rag review
 Verdicts are saved to `eval/judgments.jsonl` on every click. Neither file contains source text.
 The set measures retrieval only, not religious correctness.
 
+## Estimating the embedding cost
+
+```bash
+uv run sanad-agentic-rag index --dry-run
+```
+
+It prints how many documents would be embedded, their tokens and an estimated cost. Nothing is
+sent. The token counter downloads its encoding file the first time it runs.
+
 ## Attribution
 
 - Quran text (Uthmani) and al-Muyassar tafsir: **Source: QuranEnc.com**

@@ -1,4 +1,4 @@
-"""Command line: `sanad-agentic-rag ingest ...` and `sanad-agentic-rag review`."""
+"""Command line: `sanad-agentic-rag ingest`, `review` and `index`."""
 
 import argparse
 import hashlib
@@ -12,6 +12,8 @@ from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import Dataset, SourceStamp
+from sanad_agentic_rag.search.documents import hadith_documents, quran_documents
+from sanad_agentic_rag.search.embed import LIST_PRICES, MODEL_TOKEN_LIMIT, estimate
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
@@ -42,6 +44,15 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
     review.add_argument("--port", type=int, default=8765)
     review.add_argument("--no-browser", action="store_true", help="do not open the page")
+
+    index = commands.add_parser("index", help="prepare the search index")
+    index.add_argument(
+        "--dry-run",
+        action="store_true",
+        required=True,
+        help="count documents, tokens and cost; send nothing (the only mode so far)",
+    )
+    index.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
     return parser
 
 
@@ -113,10 +124,45 @@ def serve_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def dry_run(args: argparse.Namespace) -> int:
+    try:
+        db = args.db or Settings().database_path
+        if not db.is_file():
+            raise ValueError(f"no database at {db}; run the ingest commands first")
+        with Store(db) as store:
+            sets = {
+                "Quran, tafsir only": list(quran_documents(store, with_ayat=False)),
+                "Quran, ayat + tafsir": list(quran_documents(store, with_ayat=True)),
+                "Hadith": list(hadith_documents(store)),
+            }
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(f"dry run failed: {error}", file=sys.stderr)
+        return 1
+
+    print(f"{'set':<22}{'documents':>11}{'tokens':>12}{'longest':>9}")
+    total = 0
+    for name, documents in sets.items():
+        result = estimate(documents)
+        total += result.tokens
+        print(f"{name:<22}{result.documents:>11,}{result.tokens:>12,}{result.longest:>9,}")
+        if result.longest > MODEL_TOKEN_LIMIT:
+            print(f"warning: {name} has a document over {MODEL_TOKEN_LIMIT} tokens")
+    print(f"{'total per model':<33}{total:>12,}")
+    print("\nestimated cost at list prices (not TunAI's), counted with OpenAI's tokenizer:")
+    costs = {model: total * price / 1_000_000 for model, price in LIST_PRICES.items()}
+    for model, cost in costs.items():
+        print(f"  {model:<26}${cost:.3f}")
+    print(f"  {'both':<26}${sum(costs.values()):.3f}")
+    print("nothing was sent.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "review":
         return serve_review(args)
+    if args.command == "index":
+        return dry_run(args)
     try:
         db = args.db or Settings().database_path
         summary, warnings = ingest(
