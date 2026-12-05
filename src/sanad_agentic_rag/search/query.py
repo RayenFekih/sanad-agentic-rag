@@ -29,6 +29,7 @@ from sanad_agentic_rag.normalize import (
     matching_copy,
     without_basmala,
 )
+from sanad_agentic_rag.search.documents import passage_text
 from sanad_agentic_rag.search.embed import Send, openai_send
 from sanad_agentic_rag.search.index import SEARCH_INDEX, connect
 from sanad_agentic_rag.search.ranking import (
@@ -148,6 +149,13 @@ class Searcher:
 
         lists = self._hybrid(query_text, wanted, filters, top_k)
         return SearchResults(query=query, mode=SearchMode.HYBRID, exact_match=exact_match, **lists)
+
+    def model_text(self, result: QuranResult | HadithResult) -> str:
+        """The cleaned copy of a whole result, for a model to read. Never displayed."""
+        if isinstance(result, HadithResult):
+            return embedding_copy(f"{result.title} {result.text} {result.explanation or ''}")
+        keys = [(ayah.sura, ayah.aya) for ayah in result.ayat]
+        return passage_text(self._store, keys, result.tafsir, with_ayat=True)
 
     def _hybrid(
         self, query: str, wanted: list[SourceType], filters: list[dict], top_k: int

@@ -33,3 +33,7 @@ class Settings(BaseSettings):
     """The embedding model the search index is built with and queries are embedded with."""
     search_top_k: int = Field(default=5, ge=1)
     """Results per list, ayat and hadith, unless the caller asks otherwise."""
+    chat_base_url: str = "https://api.openai.com/v1"
+    """Any OpenAI-compatible Chat Completions API. Questions and found texts are sent to it."""
+    chat_api_key: SecretStr | None = None
+    chat_model: str = "gpt-6-luna"

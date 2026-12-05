@@ -1,4 +1,4 @@
-"""Command line: `sanad-agentic-rag ingest`, `review` and `index`."""
+"""Command line: `sanad-agentic-rag ingest`, `review`, `index`, `search`, `ask` and more."""
 
 import argparse
 import hashlib
@@ -10,12 +10,14 @@ from pathlib import Path
 from openai import OpenAIError
 from opensearchpy import NotFoundError, OpenSearchException
 
+from sanad_agentic_rag.answer.graph import answer
+from sanad_agentic_rag.answer.model import openai_chat, probe
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.evaluation import benchmark
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
-from sanad_agentic_rag.models import Dataset, SearchResults, SourceStamp, SourceType
+from sanad_agentic_rag.models import Answer, Dataset, SearchResults, SourceStamp, SourceType
 from sanad_agentic_rag.normalize import embedding_copy
 from sanad_agentic_rag.search.documents import (
     Document,
@@ -42,6 +44,22 @@ from sanad_agentic_rag.search.query import search
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
+
+
+def _search_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--source", action="append", choices=[s.value for s in SourceType], help="repeatable"
+    )
+    command.add_argument(
+        "--category", action="append", type=int, help="hadith category ID, repeatable"
+    )
+    command.add_argument(
+        "--grade", action="append", help="hadith grade, exactly as published, repeatable"
+    )
+    command.add_argument(
+        "--top-k", type=int, help="results per list (default: SANAD_SEARCH_TOP_K, 5)"
+    )
+    command.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -94,17 +112,16 @@ def _parser() -> argparse.ArgumentParser:
 
     find = commands.add_parser("search", help="search ayat and hadith")
     find.add_argument("query", help='a question, a reference like 2:255, or a "quoted phrase"')
-    find.add_argument(
-        "--source", action="append", choices=[s.value for s in SourceType], help="repeatable"
+    _search_arguments(find)
+
+    asking = commands.add_parser("ask", help="search, then let a model pick the evidence")
+    asking.add_argument("query", nargs="?", help="as for search")
+    asking.add_argument(
+        "--probe",
+        action="store_true",
+        help="one tiny call to check that the chat model accepts a strict JSON schema",
     )
-    find.add_argument(
-        "--category", action="append", type=int, help="hadith category ID, repeatable"
-    )
-    find.add_argument(
-        "--grade", action="append", help="hadith grade, exactly as published, repeatable"
-    )
-    find.add_argument("--top-k", type=int, help="results per list (default: SANAD_SEARCH_TOP_K, 5)")
-    find.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+    _search_arguments(asking)
 
     bench = commands.add_parser(
         "benchmark",
@@ -170,32 +187,55 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
 
 def run_search(args: argparse.Namespace) -> int:
+    """Both `search` and `ask`."""
     try:
         settings = Settings()
         if args.db:
             settings = settings.model_copy(update={"database_path": args.db})
-        found = search(
+        if args.command == "ask" and args.probe:
+            return run_probe(settings)
+        if not args.query:
+            raise ValueError("give a question")
+        run = answer if args.command == "ask" else search
+        found = run(
             args.query, args.source, args.category, args.grade, args.top_k, settings=settings
         )
-    except NotFoundError:
-        print("search failed: there is no search index; run index first", file=sys.stderr)
+    except NotFoundError as error:
+        # From OpenSearch: the index is missing. A chat API's own "not found" is an OpenAIError.
+        print(
+            f"{args.command} failed: there is no search index; run index first ({error.error})",
+            file=sys.stderr,
+        )
         return 1
     except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
-        print(f"search failed: {error}", file=sys.stderr)
+        print(f"{args.command} failed: {error}", file=sys.stderr)
         return 1
     show(found)
     return 0
 
 
-def show(found: SearchResults) -> None:
+def run_probe(settings: Settings) -> int:
+    if not settings.chat_api_key:
+        raise ValueError("SANAD_CHAT_API_KEY is not set")
+    chat = openai_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
+    probe(chat, settings.chat_model)
+    print(f"{settings.chat_model} at {settings.chat_base_url}: the reply fits the strict schema")
+    return 0
+
+
+def show(found: SearchResults | Answer) -> None:
     # Windows consoles may not default to UTF-8.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(found, Answer):
+        print(f"status: {found.status}")
+        if found.message:
+            print(found.message)
     if found.exact_match is False:
         print("No exact match for the quoted phrase. These are ordinary search results.")
     for title, results, total in (
-        ("Ayat", found.ayat, found.total_ayat),
-        ("Hadith", found.hadith, found.total_hadith),
+        ("Ayat", found.ayat, getattr(found, "total_ayat", None)),
+        ("Hadith", found.hadith, getattr(found, "total_hadith", None)),
     ):
         more = f" (showing {len(results)} of {total})" if total and total > len(results) else ""
         print(f"\n=== {title}{more} ===")
@@ -404,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_benchmark(args)
     if args.command == "index":
         return index(args)
-    if args.command == "search":
+    if args.command in ("search", "ask"):
         return run_search(args)
     try:
         db = args.db or Settings().database_path

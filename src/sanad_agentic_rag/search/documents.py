@@ -44,17 +44,21 @@ def quran_documents(store: Store, *, with_ayat: bool) -> Iterator[Document]:
         passages.setdefault(tafsir.text, []).append((tafsir.sura, tafsir.aya))
 
     for passage, keys in passages.items():
-        parts = []
-        if with_ayat:
-            for sura, aya in keys:
-                ayah = store.get_ayah(sura, aya)
-                if not ayah or not ayah.simple:
-                    raise ValueError(
-                        f"{sura}:{aya} has no modern-spelling text; ingest quran-simple"
-                    )
-                parts.append(without_basmala(sura, aya, ayah.simple))
         ids = [f"quran:{sura}:{aya}" for sura, aya in keys]
-        yield Document(id=ids[0], record_ids=ids, text=embedding_copy(" ".join([*parts, passage])))
+        text = passage_text(store, keys, passage, with_ayat=with_ayat)
+        yield Document(id=ids[0], record_ids=ids, text=text)
+
+
+def passage_text(store: Store, keys: list[tuple[int, int]], tafsir: str, *, with_ayat: bool) -> str:
+    """The cleaned copy of a tafsir passage, optionally after its ayat in modern spelling."""
+    parts = []
+    if with_ayat:
+        for sura, aya in keys:
+            ayah = store.get_ayah(sura, aya)
+            if not ayah or not ayah.simple:
+                raise ValueError(f"{sura}:{aya} has no modern-spelling text; ingest quran-simple")
+            parts.append(without_basmala(sura, aya, ayah.simple))
+    return embedding_copy(" ".join([*parts, tafsir]))
 
 
 def _pieces(body: str, fits: Callable[[str], bool]) -> Iterator[str]:

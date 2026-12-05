@@ -171,3 +171,32 @@ class SearchResults(Record):
     total_ayat: int | None = None
     total_hadith: int | None = None
     """All phrase matches, which may be more than are returned."""
+
+
+class AnswerStatus(StrEnum):
+    ANSWERED = "answered"
+    INSUFFICIENT = "insufficient_evidence"
+    RULING = "ruling_requested"
+    FAILED = "failed"
+    """The model's output stayed invalid. The results are unreviewed search results."""
+
+
+class Answer(Record):
+    """Selected evidence with stored text. No sentence in it is written by a model."""
+
+    query: str
+    status: AnswerStatus
+    mode: SearchMode
+    exact_match: bool | None = None
+    message: str | None = None
+    """A fixed message, never model output."""
+    ayat: list[QuranResult] = []
+    hadith: list[HadithResult] = []
+    """Both lists are most relevant first, as the model ordered them."""
+    retrieved: list[QuranResult | HadithResult] = []
+    """Everything search returned, selected or not."""
+    model: str | None = None
+    """None when no model was called."""
+    attempts: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
