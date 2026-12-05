@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     database_path: Path = Path("data/sanad.db")
     embedding_cache_path: Path = Path("data/embeddings.db")
+    opensearch_url: str = "http://127.0.0.1:9200"
     embedding_base_url: str = "https://api.openai.com/v1"
     """Any OpenAI-compatible API. The texts to embed are sent to it."""
     embedding_api_key: SecretStr | None = None

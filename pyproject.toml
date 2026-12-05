@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "openai>=3.65.0",
+    "opensearch-py>=3.2.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "tiktoken>=0.14.0",

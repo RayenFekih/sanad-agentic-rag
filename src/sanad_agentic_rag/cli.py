@@ -8,6 +8,7 @@ import webbrowser
 from pathlib import Path
 
 from openai import OpenAIError
+from opensearchpy import OpenSearchException
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.evaluation.review import Review, make_server
@@ -27,6 +28,13 @@ from sanad_agentic_rag.search.embed import (
     embed,
     estimate,
     openai_send,
+)
+from sanad_agentic_rag.search.index import (
+    VARIANTS,
+    build_index,
+    connect,
+    hadith_metadata,
+    index_name,
 )
 from sanad_agentic_rag.store import Store
 
@@ -68,6 +76,11 @@ def _parser() -> argparse.ArgumentParser:
         "--probe",
         action="store_true",
         help="embed only the longest document with each model, to check size and limits",
+    )
+    mode.add_argument(
+        "--load",
+        action="store_true",
+        help="rebuild the OpenSearch indexes from cached vectors only; send nothing to the API",
     )
     index.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
     return parser
@@ -155,13 +168,39 @@ def index(args: argparse.Namespace) -> int:
             }
         if args.dry_run:
             return dry_run(sets)
-        return embed_documents(settings, sets, probe=args.probe)
-    except (ValueError, OSError, sqlite3.Error, OpenAIError) as error:
+        if not args.load:
+            embed_documents(settings, sets, probe=args.probe)
+        if not args.probe:
+            load_indexes(settings, db, sets)
+        return 0
+    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
         print(f"index failed: {error}", file=sys.stderr)
         return 1
 
 
-def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, probe: bool) -> int:
+def load_indexes(settings: Settings, db: Path, sets: dict[str, list[Document]]) -> None:
+    client = connect(settings.opensearch_url)
+    if not client.ping():
+        raise ValueError(f"no OpenSearch at {settings.opensearch_url}; run: docker compose up -d")
+    with Store(db) as store:
+        metadata = hadith_metadata(store)
+    quran = {"tafsir": "Quran, tafsir only", "ayat-tafsir": "Quran, ayat + tafsir"}
+    with VectorCache(settings.embedding_cache_path) as cache:
+        for variant in VARIANTS:
+            name = index_name(variant)
+            count = build_index(
+                client,
+                name,
+                sets[quran[variant]] + sets["Hadith"],
+                metadata,
+                settings.embedding_base_url,
+                settings.embedding_models,
+                cache,
+            )
+            print(f"{name}: {count:,} documents")
+
+
+def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, probe: bool) -> None:
     if not settings.embedding_api_key:
         raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
     endpoint = settings.embedding_base_url
@@ -188,7 +227,6 @@ def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, prob
             )
             size = len(cache.get(endpoint, model, texts[0]))
             print(f"  sent {sent:,} texts, {billed:,} tokens billed, {size} dimensions")
-    return 0
 
 
 def dry_run(sets: dict[str, list[Document]]) -> int:

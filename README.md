@@ -88,13 +88,19 @@ All models in one run use the same address and key. For example:
 If a provider refuses large requests, lower `SANAD_EMBEDDING_BATCH_SIZE`. Changing the address
 embeds everything again, even for the same model.
 
+Then start OpenSearch (needs Docker; it listens on this machine only) and build the indexes:
+
 ```bash
-uv run sanad-agentic-rag index --probe   # one long document per model
-uv run sanad-agentic-rag index           # everything
+docker compose up -d
+uv run sanad-agentic-rag index --probe   # one long document per model, no indexing
+uv run sanad-agentic-rag index           # embed what is missing, then build the indexes
+uv run sanad-agentic-rag index --load    # rebuild the indexes from the cache, no API calls
 ```
 
-Vectors are cached in `data/embeddings.db`, so a text is paid for once. There is no search index
-yet.
+Vectors are cached in `data/embeddings.db`, so a text is paid for once. Two indexes are built, one
+per way of preparing the Quran documents, to be compared. There is no search command yet.
+
+The OpenSearch tests run when `SANAD_TEST_OPENSEARCH_URL` is set, as it is in CI.
 
 ## Attribution
 
