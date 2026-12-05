@@ -16,10 +16,9 @@ from openai import OpenAI
 from sanad_agentic_rag.models import Record
 from sanad_agentic_rag.search.documents import Count, Document, count_tokens
 
-# US dollars per million tokens: provider list prices read from third parties, not TunAI's.
+# US dollars per million tokens: provider list prices read from third parties.
 LIST_PRICES = {"text-embedding-3-large": 0.13, "BAAI/bge-m3": 0.01}
 MODEL_TOKEN_LIMIT = 8191
-BATCH_TEXTS = 64
 BATCH_TOKENS = 100_000
 # No dimensions are requested, so each model returns its own default size.
 DEFAULT_DIMENSIONS = 0
@@ -93,12 +92,12 @@ def openai_send(base_url: str, api_key: str) -> Send:
     return send
 
 
-def _batches(texts: list[str], count: Count) -> Iterator[list[str]]:
+def _batches(texts: list[str], count: Count, size_limit: int) -> Iterator[list[str]]:
     batch: list[str] = []
     tokens = 0
     for text in texts:
         size = count(text)
-        if batch and (len(batch) == BATCH_TEXTS or tokens + size > BATCH_TOKENS):
+        if batch and (len(batch) == size_limit or tokens + size > BATCH_TOKENS):
             yield batch
             batch, tokens = [], 0
         batch.append(text)
@@ -115,11 +114,12 @@ def embed(
     send: Send,
     count: Count = count_tokens,
     progress: Callable[[int, int], None] = lambda done, total: None,
+    batch_size: int = 64,
 ) -> tuple[int, int]:
     """Cache a vector for every text. Returns how many were sent and the tokens billed."""
     missing = [t for t in dict.fromkeys(texts) if cache.get(endpoint, model, t) is None]
     done = billed = 0
-    for batch in _batches(missing, count):
+    for batch in _batches(missing, count, batch_size):
         vectors, used = send(model, batch)
         sizes = {len(v) for v in vectors}
         if len(sizes) != 1 or not all(math.isfinite(x) for v in vectors for x in v):

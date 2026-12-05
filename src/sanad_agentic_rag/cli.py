@@ -162,10 +162,10 @@ def index(args: argparse.Namespace) -> int:
 
 
 def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, probe: bool) -> int:
-    if not settings.api_key:
-        raise ValueError("SANAD_API_KEY is not set")
-    endpoint = settings.api_base_url
-    send = openai_send(endpoint, settings.api_key.get_secret_value())
+    if not settings.embedding_api_key:
+        raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
+    endpoint = settings.embedding_base_url
+    send = openai_send(endpoint, settings.embedding_api_key.get_secret_value())
     texts = [document.text for documents in sets.values() for document in documents]
     if probe:
         texts = [max(texts, key=count_tokens)]
@@ -177,7 +177,15 @@ def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, prob
     with VectorCache(settings.embedding_cache_path) as cache:
         for model in settings.embedding_models:
             print(model, flush=True)
-            sent, billed = embed(texts, model, endpoint, cache, send, progress=progress)
+            sent, billed = embed(
+                texts,
+                model,
+                endpoint,
+                cache,
+                send,
+                progress=progress,
+                batch_size=settings.embedding_batch_size,
+            )
             size = len(cache.get(endpoint, model, texts[0]))
             print(f"  sent {sent:,} texts, {billed:,} tokens billed, {size} dimensions")
     return 0
@@ -193,7 +201,7 @@ def dry_run(sets: dict[str, list[Document]]) -> int:
         if result.longest > MODEL_TOKEN_LIMIT:
             print(f"warning: {name} has a document over {MODEL_TOKEN_LIMIT} tokens")
     print(f"{'total per model':<33}{total:>12,}")
-    print("\nestimated cost at list prices (not TunAI's), counted with OpenAI's tokenizer:")
+    print("\nestimated cost at list prices (yours may differ), counted with OpenAI's tokenizer:")
     costs = {model: total * price / 1_000_000 for model, price in LIST_PRICES.items()}
     for model, cost in costs.items():
         print(f"  {model:<26}${cost:.3f}")

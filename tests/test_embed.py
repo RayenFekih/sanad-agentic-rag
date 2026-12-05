@@ -32,3 +32,15 @@ def test_malformed_vectors_are_not_cached(tmp_path: Path):
         with pytest.raises(ValueError):
             embed(["أ"], "m", "e", cache, lambda m, t: ([[float("nan")]], 0), words)
         assert cache.get("e", "m", "أ") is None
+
+
+def test_batch_size_is_respected(tmp_path: Path):
+    sizes: list[int] = []
+
+    def send(model, texts):
+        sizes.append(len(texts))
+        return [[1.0]] * len(texts), 0
+
+    with VectorCache(tmp_path / "cache.db") as cache:
+        embed(["أ", "ب", "ج"], "m", "e", cache, send, words, batch_size=2)
+    assert sizes == [2, 1]

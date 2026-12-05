@@ -74,8 +74,19 @@ uv run sanad-agentic-rag index --dry-run
 It prints how many documents would be embedded, their tokens and an estimated cost. Nothing is
 sent. The token counter downloads its encoding file the first time it runs.
 
-To embed, set `SANAD_API_KEY` in `.env` (see [.env.example](.env.example)). **The source texts are
-sent to the configured API provider**, by default TunAI, and it charges for them.
+To embed, set `SANAD_EMBEDDING_API_KEY` in `.env` (see [.env.example](.env.example)). **The source
+texts are sent to the configured API provider**, by default OpenAI, and it charges for them.
+
+Any OpenAI-compatible embeddings API works, including a local server (give it any non-empty key).
+All models in one run use the same address and key. For example:
+
+| Provider | `SANAD_EMBEDDING_BASE_URL` | `SANAD_EMBEDDING_MODELS` |
+|---|---|---|
+| OpenAI (default) | `https://api.openai.com/v1` | `["text-embedding-3-large"]` |
+| TunAI | `https://api.tunai.tn/v1` | `["text-embedding-3-large","BAAI/bge-m3"]` |
+
+If a provider refuses large requests, lower `SANAD_EMBEDDING_BATCH_SIZE`. Changing the address
+embeds everything again, even for the same model.
 
 ```bash
 uv run sanad-agentic-rag index --probe   # one long document per model
