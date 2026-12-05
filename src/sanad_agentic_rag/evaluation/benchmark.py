@@ -1,43 +1,32 @@
 """Score search setups against the reviewed test set.
 
 Ayat and hadith are searched and scored as separate lists, as search returns them. A list counts
-for a question only when the question has a relevant record of that type. What is ranked is a
-"unit": a tafsir passage (named by its first ayah) or a hadith (ranked by its best part).
+for a question only when the question has a relevant record of that type.
 """
 
 import json
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
 from statistics import mean
 
 from opensearchpy import OpenSearch
 
-from sanad_agentic_rag.normalize import matching_copy
-from sanad_agentic_rag.search.index import KEYWORD_FIELDS, VARIANTS, index_name, vector_field
+from sanad_agentic_rag.search.index import KEYWORD_FIELDS, VARIANTS, index_name
+from sanad_agentic_rag.search.ranking import (
+    Ranking,
+    keyword_query,
+    ordered,
+    search_index,
+    vector_query,
+    weighted,
+)
 
 TYPES = ("quran", "hadith")
 METRICS = ("recall@5", "recall@10", "mrr@10", "ndcg@10")
 LEVELS = ("direct", "paraphrase", "both", "multi")
-HITS = 200
-DEPTH = 100
 RRF_K = 60
 POOL_DEPTH = 5
-
-Ranking = list[tuple[str, float]]
-"""Units with their scores, best first."""
-
-
-def collapse(hits: Iterable[tuple[str, float]]) -> Ranking:
-    """Keep each unit once, at its best part."""
-    best: dict[str, float] = {}
-    for unit, score in hits:
-        best.setdefault(unit, score)
-    return list(best.items())[:DEPTH]
-
-
-def _ordered(scores: dict[str, float]) -> Ranking:
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:DEPTH]
 
 
 def rank_fusion(first: Ranking, second: Ranking) -> Ranking:
@@ -45,20 +34,7 @@ def rank_fusion(first: Ranking, second: Ranking) -> Ranking:
     for ranking in (first, second):
         for rank, (unit, _) in enumerate(ranking, start=1):
             scores[unit] = scores.get(unit, 0) + 1 / (RRF_K + rank)
-    return _ordered(scores)
-
-
-def weighted(first: Ranking, second: Ranking) -> Ranking:
-    """Each list rescaled to 0-1, then averaged. A unit missing from a list gets 0 from it."""
-    scores: dict[str, float] = {}
-    for ranking in (first, second):
-        if not ranking:
-            continue
-        high, low = ranking[0][1], ranking[-1][1]
-        for unit, score in ranking:
-            share = (score - low) / (high - low) if high > low else 1.0
-            scores[unit] = scores.get(unit, 0) + share / 2
-    return _ordered(scores)
+    return ordered(scores)
 
 
 def score(units: list[str], relevant: set[str]) -> dict[str, float]:
@@ -94,29 +70,6 @@ def load_test_set(
     return kept, relevant, judged
 
 
-def search(client: OpenSearch, index: str, kind: str, query: dict) -> Ranking:
-    only = [{"term": {"type": kind}}]
-    if "script" in query:
-        body = {"script_score": {"query": {"bool": {"filter": only}}, **query}}
-    else:
-        body = {"bool": {"must": [query], "filter": only}}
-    response = client.search(
-        index=index, body={"size": HITS, "query": body, "_source": ["record_ids"]}
-    )
-    return collapse(
-        (hit["_source"]["record_ids"][0], hit["_score"]) for hit in response["hits"]["hits"]
-    )
-
-
-def keyword_query(field: str, question: str) -> dict:
-    return {"match": {field: matching_copy(question)}}
-
-
-def vector_query(model: str, vector: list[float]) -> dict:
-    params = {"field": vector_field(model), "query_value": vector, "space_type": "cosinesimil"}
-    return {"script": {"lang": "knn", "source": "knn_score", "params": params}}
-
-
 Results = dict[str, dict[tuple[str, str], Ranking]]
 """Setup name, then (question id, type), to a ranking."""
 
@@ -143,7 +96,7 @@ def run(
             )
         for name, query in queries.items():
             results[name] = {
-                (q["id"], kind): search(client, index, kind, query(q))
+                (q["id"], kind): search_index(client, index, kind, query(q))
                 for q in questions
                 for kind in TYPES
             }

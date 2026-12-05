@@ -29,3 +29,7 @@ class Settings(BaseSettings):
     embedding_models: list[str] = ["text-embedding-3-large"]
     embedding_batch_size: int = Field(default=64, ge=1)
     """Texts per request. Lower it if the provider refuses large requests."""
+    search_model: str = "text-embedding-3-large"
+    """The embedding model the search index is built with and queries are embedded with."""
+    search_top_k: int = Field(default=5, ge=1)
+    """Results per list, ayat and hadith, unless the caller asks otherwise."""

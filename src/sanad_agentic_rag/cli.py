@@ -8,14 +8,14 @@ import webbrowser
 from pathlib import Path
 
 from openai import OpenAIError
-from opensearchpy import OpenSearchException
+from opensearchpy import NotFoundError, OpenSearchException
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.evaluation import benchmark
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
-from sanad_agentic_rag.models import Dataset, SourceStamp
+from sanad_agentic_rag.models import Dataset, SearchResults, SourceStamp, SourceType
 from sanad_agentic_rag.normalize import embedding_copy
 from sanad_agentic_rag.search.documents import (
     Document,
@@ -32,12 +32,13 @@ from sanad_agentic_rag.search.embed import (
     openai_send,
 )
 from sanad_agentic_rag.search.index import (
-    VARIANTS,
+    SEARCH_INDEX,
     build_index,
     connect,
     hadith_metadata,
     index_name,
 )
+from sanad_agentic_rag.search.query import search
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
@@ -84,7 +85,26 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="rebuild the OpenSearch indexes from cached vectors only; send nothing to the API",
     )
+    index.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="work on the comparison indexes and every model, not the search index",
+    )
     index.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+
+    find = commands.add_parser("search", help="search ayat and hadith")
+    find.add_argument("query", help='a question, a reference like 2:255, or a "quoted phrase"')
+    find.add_argument(
+        "--source", action="append", choices=[s.value for s in SourceType], help="repeatable"
+    )
+    find.add_argument(
+        "--category", action="append", type=int, help="hadith category ID, repeatable"
+    )
+    find.add_argument(
+        "--grade", action="append", help="hadith grade, exactly as published, repeatable"
+    )
+    find.add_argument("--top-k", type=int, help="results per list (default: SANAD_SEARCH_TOP_K, 5)")
+    find.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
 
     bench = commands.add_parser(
         "benchmark",
@@ -147,6 +167,60 @@ def run_benchmark(args: argparse.Namespace) -> int:
     for depth, size in sizes.items():
         print(f"  unjudged results in the top {depth}: {size:,}")
     return 0
+
+
+def run_search(args: argparse.Namespace) -> int:
+    try:
+        settings = Settings()
+        if args.db:
+            settings = settings.model_copy(update={"database_path": args.db})
+        found = search(
+            args.query, args.source, args.category, args.grade, args.top_k, settings=settings
+        )
+    except NotFoundError:
+        print("search failed: there is no search index; run index first", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
+        print(f"search failed: {error}", file=sys.stderr)
+        return 1
+    show(found)
+    return 0
+
+
+def show(found: SearchResults) -> None:
+    # Windows consoles may not default to UTF-8.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if found.exact_match is False:
+        print("No exact match for the quoted phrase. These are ordinary search results.")
+    for title, results, total in (
+        ("Ayat", found.ayat, found.total_ayat),
+        ("Hadith", found.hadith, found.total_hadith),
+    ):
+        more = f" (showing {len(results)} of {total})" if total and total > len(results) else ""
+        print(f"\n=== {title}{more} ===")
+        if not results:
+            print("none")
+        for result in results:
+            if title == "Ayat":
+                for ayah in result.ayat:
+                    print(f"\n[{ayah.sura}:{ayah.aya}] {ayah.uthmani}")
+                print(f"{result.tafsir_name}: {result.tafsir}")
+                if result.tafsir_footnotes:
+                    print(result.tafsir_footnotes)
+                sources = result.sources
+            else:
+                print(f"\n[hadith {result.id}] {result.title}")
+                print(result.text)
+                if result.explanation:
+                    print(result.explanation)
+                print(" | ".join(filter(None, [result.grade, result.attribution])))
+                if result.reference:
+                    print(result.reference)
+                sources = [result.source]
+            print(
+                "; ".join(dict.fromkeys(f"{s.attribution} (version {s.version})" for s in sources))
+            )
 
 
 def ingest(
@@ -224,46 +298,57 @@ def index(args: argparse.Namespace) -> int:
         if not db.is_file():
             raise ValueError(f"no database at {db}; run the ingest commands first")
         with Store(db) as store:
-            sets = {
-                "Quran, tafsir only": list(quran_documents(store, with_ayat=False)),
-                "Quran, ayat + tafsir": list(quran_documents(store, with_ayat=True)),
-                "Hadith": list(hadith_documents(store)),
-            }
+            hadith = list(hadith_documents(store))
+            joined = list(quran_documents(store, with_ayat=True))
+            sets = {"Quran, ayat + tafsir": joined, "Hadith": hadith}
+            if args.benchmark:
+                alone = list(quran_documents(store, with_ayat=False))
+                sets = {"Quran, tafsir only": alone, **sets}
+                indexes = {
+                    index_name("tafsir"): alone + hadith,
+                    index_name("ayat-tafsir"): joined + hadith,
+                }
+                models = settings.embedding_models
+            else:
+                indexes = {SEARCH_INDEX: joined + hadith}
+                models = [settings.search_model]
         if args.dry_run:
-            return dry_run(sets)
+            return dry_run(sets, models)
         if not args.load:
-            embed_documents(settings, sets, probe=args.probe)
+            embed_documents(settings, sets, models, probe=args.probe)
         if not args.probe:
-            load_indexes(settings, db, sets)
+            load_indexes(settings, db, indexes, models)
         return 0
     except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
         print(f"index failed: {error}", file=sys.stderr)
         return 1
 
 
-def load_indexes(settings: Settings, db: Path, sets: dict[str, list[Document]]) -> None:
+def load_indexes(
+    settings: Settings, db: Path, indexes: dict[str, list[Document]], models: list[str]
+) -> None:
     client = connect(settings.opensearch_url)
     if not client.ping():
         raise ValueError(f"no OpenSearch at {settings.opensearch_url}; run: docker compose up -d")
     with Store(db) as store:
         metadata = hadith_metadata(store)
-    quran = {"tafsir": "Quran, tafsir only", "ayat-tafsir": "Quran, ayat + tafsir"}
     with VectorCache(settings.embedding_cache_path) as cache:
-        for variant in VARIANTS:
-            name = index_name(variant)
+        for name, documents in indexes.items():
             count = build_index(
                 client,
                 name,
-                sets[quran[variant]] + sets["Hadith"],
+                documents,
                 metadata,
                 settings.embedding_base_url,
-                settings.embedding_models,
+                models,
                 cache,
             )
             print(f"{name}: {count:,} documents")
 
 
-def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, probe: bool) -> None:
+def embed_documents(
+    settings: Settings, sets: dict[str, list[Document]], models: list[str], *, probe: bool
+) -> None:
     if not settings.embedding_api_key:
         raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
     endpoint = settings.embedding_base_url
@@ -277,7 +362,7 @@ def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, prob
 
     print(f"sending to {endpoint}")
     with VectorCache(settings.embedding_cache_path) as cache:
-        for model in settings.embedding_models:
+        for model in models:
             print(model, flush=True)
             sent, billed = embed(
                 texts,
@@ -292,7 +377,7 @@ def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, prob
             print(f"  sent {sent:,} texts, {billed:,} tokens billed, {size} dimensions")
 
 
-def dry_run(sets: dict[str, list[Document]]) -> int:
+def dry_run(sets: dict[str, list[Document]], models: list[str]) -> int:
     print(f"{'set':<22}{'documents':>11}{'tokens':>12}{'longest':>9}")
     total = 0
     for name, documents in sets.items():
@@ -303,10 +388,10 @@ def dry_run(sets: dict[str, list[Document]]) -> int:
             print(f"warning: {name} has a document over {MODEL_TOKEN_LIMIT} tokens")
     print(f"{'total per model':<33}{total:>12,}")
     print("\nestimated cost at list prices (yours may differ), counted with OpenAI's tokenizer:")
-    costs = {model: total * price / 1_000_000 for model, price in LIST_PRICES.items()}
-    for model, cost in costs.items():
-        print(f"  {model:<26}${cost:.3f}")
-    print(f"  {'both':<26}${sum(costs.values()):.3f}")
+    for model in models:
+        price = LIST_PRICES.get(model)
+        cost = "no list price" if price is None else f"${total * price / 1_000_000:.3f}"
+        print(f"  {model:<26}{cost}")
     print("nothing was sent.")
     return 0
 
@@ -319,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_benchmark(args)
     if args.command == "index":
         return index(args)
+    if args.command == "search":
+        return run_search(args)
     try:
         db = args.db or Settings().database_path
         summary, warnings = ingest(

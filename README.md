@@ -4,7 +4,8 @@ An open-source agentic RAG over Islamic sources, built so that other projects ca
 grounded, referenced retrieval and answers. The agentic design is there to improve accuracy and
 reliability on sensitive material.
 
-> **Status:** early. Source files can be loaded into a local database. There is no search yet.
+> **Status:** early. You can load the sources, build a search index and search it. No answers are
+> generated yet.
 
 ## Scope of the first version
 
@@ -24,7 +25,8 @@ reliability on sensitive material.
 - **Every claim needs a reference.** When the evidence is not enough, the answer should say so.
 - **Gradings are reported, never inferred.** A missing grade is shown as missing.
 
-These are design goals. So far only the storage side exists: source text is stored as published.
+These are design goals. So far there is storage and search: results carry the stored text as
+published. Nothing is generated.
 
 ## Loading the data
 
@@ -92,13 +94,52 @@ Then start OpenSearch (needs Docker; it listens on this machine only) and build 
 
 ```bash
 docker compose up -d
-uv run sanad-agentic-rag index --probe   # one long document per model, no indexing
-uv run sanad-agentic-rag index           # embed what is missing, then build the indexes
-uv run sanad-agentic-rag index --load    # rebuild the indexes from the cache, no API calls
+uv run sanad-agentic-rag index --probe   # one long document, no indexing
+uv run sanad-agentic-rag index           # embed what is missing, then build the search index
+uv run sanad-agentic-rag index --load    # rebuild the index from the cache, no API calls
 ```
 
-Vectors are cached in `data/embeddings.db`, so a text is paid for once. Two indexes are built, one
-per way of preparing the Quran documents, to be compared. There is no search command yet.
+Vectors are cached in `data/embeddings.db`, so a text is paid for once. The search index holds
+each tafsir passage together with its ayat, and the hadith, embedded with `SANAD_SEARCH_MODEL`.
+
+## Searching
+
+```bash
+uv run sanad-agentic-rag search "كيف يتوضأ المسلم؟"
+uv run sanad-agentic-rag search "2:255"                     # a reference
+uv run sanad-agentic-rag search '«الأعمال بالنيات»'          # an exact phrase
+uv run sanad-agentic-rag search "الصيام" --source hadith --top-k 10
+```
+
+```python
+from sanad_agentic_rag.search.query import search
+
+results = search("كيف يتوضأ المسلم؟", top_k=5)
+results.ayat  # tafsir passages with their ayat
+results.hadith  # whole hadith records
+```
+
+- **Results:** ayat and hadith are separate lists, 5 each by default (`SANAD_SEARCH_TOP_K`). Ayat
+  are shown in Uthmani script with al-Muyassar tafsir. Every result carries its source and version.
+  **Show the source wherever you show the text.**
+- **Filters:** `--source`, `--category` (a hadith category ID, including its sub-categories) and
+  `--grade` (exactly as published). Category and grade narrow the hadith only.
+- **Reference and phrase:** `sura:aya` is looked up directly. A query wrapped in quotes is matched
+  word for word in the ayat (modern spelling, also across consecutive ayat of a sura) and in the
+  hadith text, ignoring diacritics, punctuation and alef forms. If nothing matches, ordinary results
+  are returned and marked as such. Neither lookup needs OpenSearch or an API key.
+- **Your query is sent to the embedding provider** for an ordinary search.
+- **Limits:** a result is not a ruling, and a returned record may not answer the question. There is
+  no "no answer" threshold yet.
+
+Search quality has only been measured roughly: see [eval/report.md](eval/report.md).
+
+## Comparing search setups
+
+```bash
+uv run sanad-agentic-rag index --benchmark   # the comparison indexes, every configured model
+uv run sanad-agentic-rag benchmark
+```
 
 The OpenSearch tests run when `SANAD_TEST_OPENSEARCH_URL` is set, as it is in CI.
 

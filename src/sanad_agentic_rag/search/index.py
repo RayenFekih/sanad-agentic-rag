@@ -1,8 +1,9 @@
 """The OpenSearch indexes, rebuilt from the store and the vector cache. No API calls happen here.
 
-There is one index per Quran version, each also holding the hadith, so the two versions cannot
-affect each other's keyword scores. Every model has its own vector field, searched exactly. The
-text kept here is a cleaned matching copy, for search only and never displayed.
+Search uses one index. For the benchmark there is one per Quran version, each also holding the
+hadith, so the two versions cannot affect each other's keyword scores. Every model has its own
+vector field, searched exactly. The text kept here is a cleaned matching copy, for search only and
+never displayed.
 """
 
 import re
@@ -15,7 +16,9 @@ from sanad_agentic_rag.search.documents import Document
 from sanad_agentic_rag.search.embed import VectorCache
 from sanad_agentic_rag.store import Store
 
-# Index name suffix for each Quran version.
+# What search uses.
+SEARCH_INDEX = "sanad"
+# Index name suffix for each Quran version compared by the benchmark.
 VARIANTS = ("tafsir", "ayat-tafsir")
 # Keyword fields: whole words, light Arabic stemming, and runs of three characters.
 KEYWORD_FIELDS = ("text", "text.stemmed", "text.trigram")

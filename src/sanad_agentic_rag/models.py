@@ -106,3 +106,68 @@ class Category(Record):
 class HadithData(Record):
     hadiths: list[Hadith]
     categories: list[Category]
+
+
+class SourceType(StrEnum):
+    QURAN = "quran"
+    HADITH = "hadith"
+
+
+class SearchMode(StrEnum):
+    REFERENCE = "reference"
+    PHRASE = "phrase"
+    HYBRID = "hybrid"
+
+
+class SourceRef(Record):
+    """What has to be shown with a result."""
+
+    dataset: Dataset
+    attribution: str
+    version: str
+    retrieved: str
+
+
+class AyahText(AyahRecord):
+    uthmani: str
+
+
+class QuranResult(Record):
+    """One tafsir passage with every ayah that shares it."""
+
+    ayat: list[AyahText]
+    tafsir_name: str
+    tafsir: str
+    tafsir_footnotes: str | None = None
+    matched: list[str] = []
+    """The ayat a reference or phrase lookup found. Empty for hybrid search."""
+    score: float | None = None
+    """Orders results within one hybrid list. It is not a confidence."""
+    sources: list[SourceRef]
+
+
+class HadithResult(Record):
+    """A whole hadith record, never a part."""
+
+    id: int
+    title: str
+    text: str
+    explanation: str | None = None
+    grade: str | None = None
+    attribution: str | None = None
+    reference: str | None = None
+    category_ids: list[int] = []
+    score: float | None = None
+    source: SourceRef
+
+
+class SearchResults(Record):
+    query: str
+    mode: SearchMode
+    exact_match: bool | None = None
+    """False when a quoted phrase was not found and these are normal results instead."""
+    ayat: list[QuranResult] = []
+    hadith: list[HadithResult] = []
+    total_ayat: int | None = None
+    total_hadith: int | None = None
+    """All phrase matches, which may be more than are returned."""

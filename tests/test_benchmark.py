@@ -4,13 +4,12 @@ from pathlib import Path
 
 from sanad_agentic_rag.evaluation.benchmark import (
     averages,
-    collapse,
     load_test_set,
     pool,
     rank_fusion,
     score,
-    weighted,
 )
+from sanad_agentic_rag.search.ranking import collapse, weighted
 
 
 def test_a_long_record_counts_once_at_its_best_part():
