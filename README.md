@@ -65,7 +65,7 @@ uv run sanad-agentic-rag review
 Verdicts are saved to `eval/judgments.jsonl` on every click. Neither file contains source text.
 The set measures retrieval only, not religious correctness.
 
-## Estimating the embedding cost
+## Embedding the documents
 
 ```bash
 uv run sanad-agentic-rag index --dry-run
@@ -73,6 +73,17 @@ uv run sanad-agentic-rag index --dry-run
 
 It prints how many documents would be embedded, their tokens and an estimated cost. Nothing is
 sent. The token counter downloads its encoding file the first time it runs.
+
+To embed, set `SANAD_API_KEY` in `.env` (see [.env.example](.env.example)). **The source texts are
+sent to the configured API provider**, by default TunAI, and it charges for them.
+
+```bash
+uv run sanad-agentic-rag index --probe   # one long document per model
+uv run sanad-agentic-rag index           # everything
+```
+
+Vectors are cached in `data/embeddings.db`, so a text is paid for once. There is no search index
+yet.
 
 ## Attribution
 

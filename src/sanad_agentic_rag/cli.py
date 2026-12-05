@@ -7,13 +7,27 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from openai import OpenAIError
+
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import Dataset, SourceStamp
-from sanad_agentic_rag.search.documents import hadith_documents, quran_documents
-from sanad_agentic_rag.search.embed import LIST_PRICES, MODEL_TOKEN_LIMIT, estimate
+from sanad_agentic_rag.search.documents import (
+    Document,
+    count_tokens,
+    hadith_documents,
+    quran_documents,
+)
+from sanad_agentic_rag.search.embed import (
+    LIST_PRICES,
+    MODEL_TOKEN_LIMIT,
+    VectorCache,
+    embed,
+    estimate,
+    openai_send,
+)
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
@@ -46,11 +60,14 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("--no-browser", action="store_true", help="do not open the page")
 
     index = commands.add_parser("index", help="prepare the search index")
-    index.add_argument(
-        "--dry-run",
+    mode = index.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--dry-run", action="store_true", help="count documents, tokens and cost; send nothing"
+    )
+    mode.add_argument(
+        "--probe",
         action="store_true",
-        required=True,
-        help="count documents, tokens and cost; send nothing (the only mode so far)",
+        help="embed only the longest document with each model, to check size and limits",
     )
     index.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
     return parser
@@ -124,9 +141,10 @@ def serve_review(args: argparse.Namespace) -> int:
     return 0
 
 
-def dry_run(args: argparse.Namespace) -> int:
+def index(args: argparse.Namespace) -> int:
     try:
-        db = args.db or Settings().database_path
+        settings = Settings()
+        db = args.db or settings.database_path
         if not db.is_file():
             raise ValueError(f"no database at {db}; run the ingest commands first")
         with Store(db) as store:
@@ -135,10 +153,37 @@ def dry_run(args: argparse.Namespace) -> int:
                 "Quran, ayat + tafsir": list(quran_documents(store, with_ayat=True)),
                 "Hadith": list(hadith_documents(store)),
             }
-    except (ValueError, OSError, sqlite3.Error) as error:
-        print(f"dry run failed: {error}", file=sys.stderr)
+        if args.dry_run:
+            return dry_run(sets)
+        return embed_documents(settings, sets, probe=args.probe)
+    except (ValueError, OSError, sqlite3.Error, OpenAIError) as error:
+        print(f"index failed: {error}", file=sys.stderr)
         return 1
 
+
+def embed_documents(settings: Settings, sets: dict[str, list[Document]], *, probe: bool) -> int:
+    if not settings.api_key:
+        raise ValueError("SANAD_API_KEY is not set")
+    endpoint = settings.api_base_url
+    send = openai_send(endpoint, settings.api_key.get_secret_value())
+    texts = [document.text for documents in sets.values() for document in documents]
+    if probe:
+        texts = [max(texts, key=count_tokens)]
+
+    def progress(done: int, total: int) -> None:
+        print(f"  {done:,} of {total:,}", flush=True)
+
+    print(f"sending to {endpoint}")
+    with VectorCache(settings.embedding_cache_path) as cache:
+        for model in settings.embedding_models:
+            print(model, flush=True)
+            sent, billed = embed(texts, model, endpoint, cache, send, progress=progress)
+            size = len(cache.get(endpoint, model, texts[0]))
+            print(f"  sent {sent:,} texts, {billed:,} tokens billed, {size} dimensions")
+    return 0
+
+
+def dry_run(sets: dict[str, list[Document]]) -> int:
     print(f"{'set':<22}{'documents':>11}{'tokens':>12}{'longest':>9}")
     total = 0
     for name, documents in sets.items():
@@ -162,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "review":
         return serve_review(args)
     if args.command == "index":
-        return dry_run(args)
+        return index(args)
     try:
         db = args.db or Settings().database_path
         summary, warnings = ingest(
