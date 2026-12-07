@@ -92,6 +92,16 @@ def openai_send(base_url: str, api_key: str) -> Send:
     return send
 
 
+def cached_send(cache: VectorCache, endpoint: str, send: Send) -> Send:
+    """A `Send` that pays only for texts the cache does not hold. For repeated evaluations."""
+
+    def cached(model: str, texts: list[str]) -> tuple[list[list[float]], int]:
+        _, billed = embed(texts, model, endpoint, cache, send)
+        return [cache.get(endpoint, model, text) for text in texts], billed
+
+    return cached
+
+
 def _batches(texts: list[str], count: Count, size_limit: int) -> Iterator[list[str]]:
     batch: list[str] = []
     tokens = 0

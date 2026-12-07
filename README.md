@@ -4,8 +4,8 @@ An open-source agentic RAG over Islamic sources, built so that other projects ca
 grounded, referenced retrieval and answers. The agentic design is there to improve accuracy and
 reliability on sensitive material.
 
-> **Status:** early. You can load the sources, build a search index and search it. No answers are
-> generated yet.
+> **Status:** early. You can load the sources, search them, and ask a question to have a model pick
+> the relevant evidence. No model-written answers: every text comes from the stored sources.
 
 ## Scope of the first version
 
@@ -20,13 +20,13 @@ reliability on sensitive material.
 
 - **Not a mufti.** It reports evidence and attributed positions. It does not issue rulings, and its
   output is not a fatwa. Take personal questions to a qualified scholar.
-- **Source text is never rewritten.** Quotations are to come from the stored source, not from a
-  language model.
+- **Source text is never rewritten.** Quotations come from the stored source, not from a language
+  model.
 - **Every claim needs a reference.** When the evidence is not enough, the answer should say so.
 - **Gradings are reported, never inferred.** A missing grade is shown as missing.
 
-These are design goals. So far there is storage and search: results carry the stored text as
-published. Nothing is generated.
+These are design goals. So far there is storage, search and evidence selection: results carry the
+stored text as published, and a model only chooses among them.
 
 ## Loading the data
 
@@ -133,6 +133,58 @@ results.hadith  # whole hadith records
   no "no answer" threshold yet.
 
 Search quality has only been measured roughly: see [eval/report.md](eval/report.md).
+
+## Asking
+
+`ask` searches, then has a chat model pick which results are relevant. The model returns only a
+status and short labels such as `A2` or `H1`; the program reads the chosen records from the
+database. A label that was not offered is rejected.
+
+Set `SANAD_CHAT_API_KEY` in `.env`. The default is `gpt-6-luna` on OpenAI. Any OpenAI-compatible
+Chat Completions API that supports a strict JSON schema works, through `SANAD_CHAT_BASE_URL` and
+`SANAD_CHAT_MODEL`. The chat and embedding settings are separate, so they may use different
+providers.
+
+```bash
+uv run sanad-agentic-rag ask --probe                  # one tiny call to check the model
+uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟"
+uv run sanad-agentic-rag ask "الصيام" --source hadith   # takes the same filters as search
+```
+
+```python
+from sanad_agentic_rag.answer.graph import answer
+
+result = answer("كيف يتوضأ المسلم؟")
+result.status  # see below
+result.ayat, result.hadith  # the selected records, most relevant first in each list
+result.message  # a fixed Arabic message, or None
+```
+
+| Status | Meaning |
+|---|---|
+| `answered` | The listed records were judged relevant and sufficient |
+| `insufficient_evidence` | Not enough in what was found, or outside the sources. Nothing is listed |
+| `ruling_requested` | A ruling was asked for. None is given; related records may be listed |
+| `failed` | The model's reply stayed invalid after one retry. Unreviewed search results are listed |
+
+- **Your question and the texts found for it are sent to the chat provider**, which may charge.
+- **LangSmith:** the answering steps run on LangGraph. If LangSmith tracing is switched on in your
+  environment (`LANGSMITH_TRACING`), questions and found texts are sent there too.
+- A reference or an exact phrase is returned directly, without calling the model.
+- **Limits:** the model can pick a record that does not answer the question, miss a better one, or
+  misread what kind of question it is. The status is not a ruling or a guarantee.
+
+## Evaluating answers
+
+```bash
+uv run sanad-agentic-rag eval-answers         # estimate calls and tokens; sends nothing
+uv run sanad-agentic-rag eval-answers --run   # ask every kept question and write the report
+```
+
+The last run is in [eval/answers_report.md](eval/answers_report.md). It is a single run on a small
+set, and the prompt was written after seeing the unanswerable questions, so treat it as a smoke
+test rather than an accuracy figure. Vectors of the test questions are cached; chat calls are paid
+for on every run.
 
 ## Comparing search setups
 

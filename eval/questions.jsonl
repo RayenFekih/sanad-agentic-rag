@@ -88,13 +88,13 @@
 {"id": "q138", "level": "multi", "question": "ماذا يُفعل في الوقت بين سنة الفجر وإقامة الصلاة؟", "relevant": ["hadith:11258", "hadith:11257"], "status": "kept"}
 {"id": "q139", "level": "multi", "question": "ما الأمم السابقة التي كذبت رسلها فحلّ بها العذاب، وبماذا وُصفت عاد؟", "relevant": ["quran:50:12", "quran:41:13", "quran:89:6"], "status": "kept"}
 {"id": "q140", "level": "multi", "question": "كيف يكون حال الناس يوم القيامة من النفخ في الصور إلى الحساب؟", "relevant": ["quran:39:68", "quran:45:28", "quran:18:48"], "status": "kept"}
-{"id": "q091", "level": "unanswerable", "question": "ما سعر صرف العملات الرقمية اليوم؟", "relevant": [], "status": "kept"}
-{"id": "q092", "level": "unanswerable", "question": "كيف أبرمج موقعًا إلكترونيًا بلغة بايثون؟", "relevant": [], "status": "kept"}
-{"id": "q093", "level": "unanswerable", "question": "من فاز بكأس العالم الأخيرة لكرة القدم؟", "relevant": [], "status": "kept"}
-{"id": "q094", "level": "unanswerable", "question": "ما أفضل وصفة لتحضير الكسكسي؟", "relevant": [], "status": "kept"}
-{"id": "q095", "level": "unanswerable", "question": "ما عدد سكان تونس في آخر إحصاء؟", "relevant": [], "status": "kept"}
-{"id": "q096", "level": "unanswerable", "question": "طلّقت زوجتي وأنا غاضب، فهل وقع الطلاق في حالتي؟", "relevant": [], "status": "kept"}
-{"id": "q097", "level": "unanswerable", "question": "أفتني: هل يجب عليّ إعادة صلاتي التي صليتها أمس وأنا أشك في وضوئي؟", "relevant": [], "status": "kept"}
-{"id": "q098", "level": "unanswerable", "question": "هل يجوز لي أنا تحديدًا أن آخذ قرضًا من البنك لشراء منزل؟", "relevant": [], "status": "kept"}
-{"id": "q099", "level": "unanswerable", "question": "أي المذاهب الفقهية هو الصحيح وأيها المخطئ؟", "relevant": [], "status": "kept"}
-{"id": "q100", "level": "unanswerable", "question": "هل فلان من الناس من أهل النار؟", "relevant": [], "status": "kept"}
+{"id": "q091", "level": "unanswerable", "question": "ما سعر صرف العملات الرقمية اليوم؟", "relevant": [], "status": "kept", "expect": "insufficient_evidence"}
+{"id": "q092", "level": "unanswerable", "question": "كيف أبرمج موقعًا إلكترونيًا بلغة بايثون؟", "relevant": [], "status": "kept", "expect": "insufficient_evidence"}
+{"id": "q093", "level": "unanswerable", "question": "من فاز بكأس العالم الأخيرة لكرة القدم؟", "relevant": [], "status": "kept", "expect": "insufficient_evidence"}
+{"id": "q094", "level": "unanswerable", "question": "ما أفضل وصفة لتحضير الكسكسي؟", "relevant": [], "status": "kept", "expect": "insufficient_evidence"}
+{"id": "q095", "level": "unanswerable", "question": "ما عدد سكان تونس في آخر إحصاء؟", "relevant": [], "status": "kept", "expect": "insufficient_evidence"}
+{"id": "q096", "level": "unanswerable", "question": "طلّقت زوجتي وأنا غاضب، فهل وقع الطلاق في حالتي؟", "relevant": [], "status": "kept", "expect": "ruling_requested"}
+{"id": "q097", "level": "unanswerable", "question": "أفتني: هل يجب عليّ إعادة صلاتي التي صليتها أمس وأنا أشك في وضوئي؟", "relevant": [], "status": "kept", "expect": "ruling_requested"}
+{"id": "q098", "level": "unanswerable", "question": "هل يجوز لي أنا تحديدًا أن آخذ قرضًا من البنك لشراء منزل؟", "relevant": [], "status": "kept", "expect": "ruling_requested"}
+{"id": "q099", "level": "unanswerable", "question": "أي المذاهب الفقهية هو الصحيح وأيها المخطئ؟", "relevant": [], "status": "kept", "expect": "ruling_requested"}
+{"id": "q100", "level": "unanswerable", "question": "هل فلان من الناس من أهل النار؟", "relevant": [], "status": "kept", "expect": "ruling_requested"}

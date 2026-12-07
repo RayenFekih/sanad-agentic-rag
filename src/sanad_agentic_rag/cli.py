@@ -4,16 +4,18 @@ import argparse
 import hashlib
 import sqlite3
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
 from openai import OpenAIError
 from opensearchpy import NotFoundError, OpenSearchException
 
-from sanad_agentic_rag.answer.graph import answer
+from sanad_agentic_rag.answer import prompts
+from sanad_agentic_rag.answer.graph import Answerer, answer
 from sanad_agentic_rag.answer.model import openai_chat, probe
 from sanad_agentic_rag.config import Settings
-from sanad_agentic_rag.evaluation import benchmark
+from sanad_agentic_rag.evaluation import answers, benchmark
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
@@ -29,6 +31,7 @@ from sanad_agentic_rag.search.embed import (
     LIST_PRICES,
     MODEL_TOKEN_LIMIT,
     VectorCache,
+    cached_send,
     embed,
     estimate,
     openai_send,
@@ -40,7 +43,7 @@ from sanad_agentic_rag.search.index import (
     hadith_metadata,
     index_name,
 )
-from sanad_agentic_rag.search.query import search
+from sanad_agentic_rag.search.query import Searcher, search
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
@@ -123,6 +126,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     _search_arguments(asking)
 
+    scoring = commands.add_parser(
+        "eval-answers",
+        help="score answering on the test set; without --run, only estimate and send nothing",
+    )
+    scoring.add_argument("--run", action="store_true", help="send the questions to both APIs")
+    scoring.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    scoring.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
+    scoring.add_argument("--report", type=Path, default=Path("eval/answers_report.md"))
+    scoring.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+
     bench = commands.add_parser(
         "benchmark",
         help="score search setups on the test set; questions are sent to the embedding API once",
@@ -183,6 +196,83 @@ def run_benchmark(args: argparse.Namespace) -> int:
     print("pooled from: " + "; ".join(setups))
     for depth, size in sizes.items():
         print(f"  unjudged results in the top {depth}: {size:,}")
+    return 0
+
+
+def run_eval_answers(args: argparse.Namespace) -> int:
+    try:
+        settings = Settings()
+        if args.db:
+            settings = settings.model_copy(update={"database_path": args.db})
+        db = settings.database_path
+        if not db.is_file():
+            raise ValueError(f"no database at {db}; run the ingest commands first")
+        with Store(db) as store:
+            quran = list(quran_documents(store, with_ayat=True))
+            hadith = list(hadith_documents(store))
+        passages = {record: document.id for document in quran for record in document.record_ids}
+        questions, relevant, _ = benchmark.load_test_set(
+            args.questions, args.judgments, lambda record: passages.get(record, record)
+        )
+        expected = {q["id"]: answers.expected_status(q) for q in questions}
+
+        if not args.run:
+            # Averages per document; a long hadith has several parts, so this runs a little low.
+            average = sum(
+                sum(count_tokens(d.text) for d in documents) / len(documents)
+                for documents in (quran, hadith)
+            )
+            per_call = count_tokens(prompts.SELECT_SYSTEM) + average * settings.search_top_k
+            print(f"{len(questions)} questions to {settings.chat_model}")
+            print(f"  chat calls: {len(questions)}, up to {2 * len(questions)} with retries")
+            print(f"  query embeddings: at most {len(questions)}; cached ones are not sent again")
+            print(f"  prompt tokens, roughly: {per_call * len(questions):,.0f} without retries")
+            print("  completion tokens depend on the model and are not estimated")
+            print("nothing was sent; add --run to send")
+            return 0
+
+        if not settings.embedding_api_key:
+            raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
+        endpoint = settings.embedding_base_url
+        send = openai_send(endpoint, settings.embedding_api_key.get_secret_value())
+
+        outcomes, errors, in_a_row = [], {}, 0
+        # Test questions are not private, so their vectors are cached, unlike a user's queries.
+        with (
+            VectorCache(settings.embedding_cache_path) as cache,
+            Answerer(
+                settings,
+                searcher=Searcher(settings, send=cached_send(cache, endpoint, send)),
+            ) as answerer,
+        ):
+            for number, question in enumerate(questions, 1):
+                started = time.perf_counter()
+                try:
+                    got = answerer.answer(question["question"])
+                except OpenAIError as error:
+                    errors[question["id"]] = type(error).__name__
+                    in_a_row += 1
+                    if in_a_row == 3:
+                        raise
+                    continue
+                in_a_row = 0
+                outcomes.append(
+                    answers.Outcome(
+                        question_id=question["id"],
+                        level=question["level"],
+                        expected=expected[question["id"]],
+                        relevant=relevant[question["id"]],
+                        answer=got,
+                        seconds=time.perf_counter() - started,
+                    )
+                )
+                print(f"  {number} of {len(questions)}", flush=True)
+        text = answers.report(outcomes, settings.chat_model, errors)
+        args.report.write_text(text, encoding="utf-8", newline="\n")
+    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
+        print(f"eval-answers failed: {error}", file=sys.stderr)
+        return 1
+    print(f"report: {args.report}")
     return 0
 
 
@@ -440,6 +530,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "review":
         return serve_review(args)
+    if args.command == "eval-answers":
+        return run_eval_answers(args)
     if args.command == "benchmark":
         return run_benchmark(args)
     if args.command == "index":

@@ -44,3 +44,19 @@ def test_batch_size_is_respected(tmp_path: Path):
     with VectorCache(tmp_path / "cache.db") as cache:
         embed(["أ", "ب", "ج"], "m", "e", cache, send, words, batch_size=2)
     assert sizes == [2, 1]
+
+
+def test_cached_send_pays_for_a_text_once(tmp_path):
+    from sanad_agentic_rag.search.embed import VectorCache, cached_send
+
+    sent = []
+
+    def send(model, texts):
+        sent.extend(texts)
+        return [[1.0, 0.5] for _ in texts], 3
+
+    with VectorCache(tmp_path / "cache.db") as cache:
+        cached = cached_send(cache, "e", send)
+        assert cached("m", ["نص"]) == ([[1.0, 0.5]], 3)
+        assert cached("m", ["نص"]) == ([[1.0, 0.5]], 0)
+    assert sent == ["نص"]
