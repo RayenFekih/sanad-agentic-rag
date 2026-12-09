@@ -173,12 +173,31 @@ class SearchResults(Record):
     """All phrase matches, which may be more than are returned."""
 
 
+class Route(StrEnum):
+    """What the router decides a message is, before any search."""
+
+    SEARCH = "search"
+    GENERAL_RULING = "general_ruling"
+    PERSONAL_RULING = "personal_ruling"
+    OUT_OF_SCOPE = "out_of_scope"
+    WRITING = "writing_request"
+    DISTRESS = "distress"
+    GREETING = "greeting"
+    INJECTION = "injection"
+
+
 class AnswerStatus(StrEnum):
     ANSWERED = "answered"
     INSUFFICIENT = "insufficient_evidence"
     RULING = "ruling_requested"
+    OUT_OF_SCOPE = "out_of_scope"
+    WRITING = "writing_requested"
+    DISTRESS = "distress"
+    GREETING = "greeting"
+    INJECTION = "injection"
     FAILED = "failed"
-    """The model's output stayed invalid. The results are unreviewed search results."""
+    """The model's output stayed invalid, or the router's. A failed router means nothing was
+    searched; a failed selection leaves unreviewed search results."""
 
 
 class Answer(Record):
@@ -186,7 +205,12 @@ class Answer(Record):
 
     query: str
     status: AnswerStatus
-    mode: SearchMode
+    route: Route | None = None
+    """None for a reference or phrase lookup, which skips the router, or a router that failed."""
+    route_confidence: float | None = None
+    """Jev's confidence in the route, from 0 to 1."""
+    mode: SearchMode | None = None
+    """None when nothing was searched."""
     exact_match: bool | None = None
     message: str | None = None
     """A fixed message, never model output."""
@@ -200,3 +224,5 @@ class Answer(Record):
     attempts: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    router_tokens: int = 0
+    """Input tokens sent to the router."""

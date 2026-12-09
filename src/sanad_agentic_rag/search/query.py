@@ -96,19 +96,33 @@ class Searcher:
 
         A category includes its sub-categories. A grade must equal the published text.
         """
-        query = query.strip()
-        if not embedding_copy(query):
-            raise ValueError("the query is empty")
-        wanted = [SourceType(s) for s in (sources or list(SourceType))]
-        top_k = self.settings.search_top_k if top_k is None else top_k
-        if top_k < 1:
-            raise ValueError("top_k must be at least 1")
-        filters = []
-        if categories:
-            filters.append({"terms": {"category_ids": list(categories)}})
-        if grades:
-            filters.append({"terms": {"grade": list(grades)}})
+        found = self.lookup(query, sources, categories, grades, top_k)
+        if found is not None:
+            return found
+        query, wanted, top_k, filters = self._prepare(query, sources, categories, grades, top_k)
+        quoted = _QUOTED.fullmatch(query)
+        if quoted:
+            query_text = next(group for group in quoted.groups() if group is not None)
+            # A quoted phrase that was not found falls back to ordinary results.
+            exact_match = False if _words(query_text).strip() else None
+        else:
+            query_text, exact_match = query, None
+        lists = self._hybrid(query_text, wanted, filters, top_k)
+        return SearchResults(query=query, mode=SearchMode.HYBRID, exact_match=exact_match, **lists)
 
+    def lookup(
+        self,
+        query: str,
+        sources: Sequence[SourceType] | None = None,
+        categories: Sequence[int] | None = None,
+        grades: Sequence[str] | None = None,
+        top_k: int | None = None,
+    ) -> SearchResults | None:
+        """A reference or a found quoted phrase, answered without any model or API.
+
+        None for anything else, including a quoted phrase that is not in the sources.
+        """
+        query, wanted, top_k, _ = self._prepare(query, sources, categories, grades, top_k)
         reference = _REFERENCE.fullmatch(embedding_copy(query))
         if reference:
             ayah = (int(reference[1]), int(reference[2]))
@@ -121,34 +135,52 @@ class Searcher:
             )
             return SearchResults(query=query, mode=SearchMode.REFERENCE, ayat=found)
 
-        exact_match = None
         quoted = _QUOTED.fullmatch(query)
-        if quoted:
-            query_text = next(group for group in quoted.groups() if group is not None)
-            phrase = _words(query_text)
-            if phrase.strip():
-                ayat = self._phrase_in_quran(phrase) if SourceType.QURAN in wanted else []
-                hadith = (
-                    self._phrase_in_hadith(phrase, categories, grades)
-                    if SourceType.HADITH in wanted
-                    else []
-                )
-                if ayat or hadith:
-                    return SearchResults(
-                        query=query,
-                        mode=SearchMode.PHRASE,
-                        exact_match=True,
-                        ayat=ayat[:top_k],
-                        hadith=hadith[:top_k],
-                        total_ayat=len(ayat),
-                        total_hadith=len(hadith),
-                    )
-                exact_match = False
-        else:
-            query_text = query
+        if not quoted:
+            return None
+        phrase = _words(next(group for group in quoted.groups() if group is not None))
+        if not phrase.strip():
+            return None
+        ayat = self._phrase_in_quran(phrase) if SourceType.QURAN in wanted else []
+        hadith = (
+            self._phrase_in_hadith(phrase, categories, grades)
+            if SourceType.HADITH in wanted
+            else []
+        )
+        if not (ayat or hadith):
+            return None
+        return SearchResults(
+            query=query,
+            mode=SearchMode.PHRASE,
+            exact_match=True,
+            ayat=ayat[:top_k],
+            hadith=hadith[:top_k],
+            total_ayat=len(ayat),
+            total_hadith=len(hadith),
+        )
 
-        lists = self._hybrid(query_text, wanted, filters, top_k)
-        return SearchResults(query=query, mode=SearchMode.HYBRID, exact_match=exact_match, **lists)
+    def _prepare(
+        self,
+        query: str,
+        sources: Sequence[SourceType] | None,
+        categories: Sequence[int] | None,
+        grades: Sequence[str] | None,
+        top_k: int | None,
+    ) -> tuple[str, list[SourceType], int, list[dict]]:
+        """The query and the options of a search, checked and in the form the rest uses."""
+        query = query.strip()
+        if not embedding_copy(query):
+            raise ValueError("the query is empty")
+        wanted = [SourceType(s) for s in (sources or list(SourceType))]
+        top_k = self.settings.search_top_k if top_k is None else top_k
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1")
+        filters = []
+        if categories:
+            filters.append({"terms": {"category_ids": list(categories)}})
+        if grades:
+            filters.append({"terms": {"grade": list(grades)}})
+        return query, wanted, top_k, filters
 
     def model_text(self, result: QuranResult | HadithResult) -> str:
         """The cleaned copy of a whole result, for a model to read. Never displayed."""

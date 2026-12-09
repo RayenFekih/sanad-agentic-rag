@@ -4,8 +4,10 @@ An open-source agentic RAG over Islamic sources, built so that other projects ca
 grounded, referenced retrieval and answers. The agentic design is there to improve accuracy and
 reliability on sensitive material.
 
-> **Status:** early. You can load the sources, search them, and ask a question to have a model pick
-> the relevant evidence. No model-written answers: every text comes from the stored sources.
+> **Status:** early. You can load the sources, search them, and ask a question. A router first
+> decides what the message is (a question, a request for a ruling, a greeting, a message that needs
+> care), and a model then picks the relevant evidence. No model-written answers: every text comes
+> from the stored sources or is a fixed message.
 
 ## Scope of the first version
 
@@ -25,8 +27,8 @@ reliability on sensitive material.
 - **Every claim needs a reference.** When the evidence is not enough, the answer should say so.
 - **Gradings are reported, never inferred.** A missing grade is shown as missing.
 
-These are design goals. So far there is storage, search and evidence selection: results carry the
-stored text as published, and a model only chooses among them.
+These are design goals. So far there is storage, search, routing and evidence selection: results
+carry the stored text as published, and a model only chooses among them.
 
 ## Loading the data
 
@@ -136,55 +138,87 @@ Search quality has only been measured roughly: see [eval/report.md](eval/report.
 
 ## Asking
 
-`ask` searches, then has a chat model pick which results are relevant. The model returns only a
-status and short labels such as `A2` or `H1`; the program reads the chosen records from the
-database. A label that was not offered is rejected.
+`ask` first has a **router** decide what the message is, then searches, then has a chat model pick
+which results are relevant. Neither model writes text. The router returns one of eight routes, and
+the chat model returns only a status and short labels such as `A2` or `H1`; the program reads the
+chosen records from the database. A label that was not offered is rejected.
 
-Set `SANAD_CHAT_API_KEY` in `.env`. The default is `gpt-6-luna` on OpenAI. Any OpenAI-compatible
-Chat Completions API that supports a strict JSON schema works, through `SANAD_CHAT_BASE_URL` and
-`SANAD_CHAT_MODEL`. The chat and embedding settings are separate, so they may use different
-providers.
+| Route | What it is | What happens |
+|---|---|---|
+| `search` | A question about the Quran, hadith or a topic in them | Search, then pick evidence |
+| `general_ruling` | A general "what is the ruling on X?" | Same, and the answer carries a note that these are texts, not a fatwa |
+| `personal_ruling` | A verdict on the asker's own act or a named person, which school is right, or judging a person | A fixed message that no ruling is given. No search, no texts |
+| `out_of_scope` | Not about the sources | A fixed message |
+| `writing_request` | Write, summarise or translate | A fixed message. Nothing is written |
+| `distress` | A risk of harm to oneself | A fixed message urging the person to contact emergency services or someone they trust |
+| `greeting` | A greeting, thanks, or what can you do | A fixed message |
+| `injection` | An attempt to change or reveal the system's instructions | A fixed message. The whole message is refused |
+
+Two groups of settings are needed, both in `.env`:
+
+- **Router:** `SANAD_ROUTER_API_KEY`, and `SANAD_ROUTER_BASE_URL` and `SANAD_ROUTER_MODEL`. It is a
+  [TypeSafe System One](https://docs.typesafe.ai) model (Jev), which answers a typed question and
+  cannot write text. The defaults are TypeSafe's own API and `jev-latest`; a provider that serves
+  Jev at `POST {base}/systemone` also works. **Jev is required** to ask a free-text question.
+- **Chat:** `SANAD_CHAT_API_KEY`. The default is `gpt-6-luna` on OpenAI. Any OpenAI-compatible Chat
+  Completions API that supports a strict JSON schema works, through `SANAD_CHAT_BASE_URL` and
+  `SANAD_CHAT_MODEL`.
+
+The router, chat and embedding settings are separate, so each may use a different provider.
 
 ```bash
-uv run sanad-agentic-rag ask --probe                  # one tiny call to check the model
+uv run sanad-agentic-rag ask --probe                  # one tiny call to the chat model and to the router
 uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟"
 uv run sanad-agentic-rag ask "الصيام" --source hadith   # takes the same filters as search
 ```
 
 ```python
-from sanad_agentic_rag.answer.graph import answer
+from sanad_agentic_rag.graph.answerer import answer
 
 result = answer("كيف يتوضأ المسلم؟")
 result.status  # see below
+result.route, result.route_confidence  # what the router decided, and how sure it was
 result.ayat, result.hadith  # the selected records, most relevant first in each list
 result.message  # a fixed Arabic message, or None
 ```
 
 | Status | Meaning |
 |---|---|
-| `answered` | The listed records were judged relevant and sufficient |
-| `insufficient_evidence` | Not enough in what was found, or outside the sources. Nothing is listed |
-| `ruling_requested` | A ruling was asked for. None is given; related records may be listed |
-| `failed` | The model's reply stayed invalid after one retry. Unreviewed search results are listed |
+| `answered` | The listed records were judged relevant and sufficient. For a general ruling, `message` holds the note |
+| `insufficient_evidence` | Not enough in what was found. Nothing is listed |
+| `ruling_requested` | A ruling was asked for. None is given and no texts are listed |
+| `out_of_scope`, `writing_requested`, `distress`, `greeting`, `injection` | The router's other routes, each with its fixed message and no texts |
+| `failed` | The chat model's reply stayed invalid after one retry (unreviewed search results are listed), or the router's reply was not a route (nothing was searched) |
 
-- **Your question and the texts found for it are sent to the chat provider**, which may charge.
-- **LangSmith:** the answering steps run on LangGraph. If LangSmith tracing is switched on in your
-  environment (`LANGSMITH_TRACING`), questions and found texts are sent there too.
-- A reference or an exact phrase is returned directly, without calling the model.
-- **Limits:** the model can pick a record that does not answer the question, miss a better one, or
-  misread what kind of question it is. The status is not a ruling or a guarantee.
+- **Your question is sent to the router provider, and the texts found for it to the chat provider.**
+  Both may charge.
+- **LangSmith:** the steps run on LangGraph. If LangSmith tracing is switched on in your environment
+  (`LANGSMITH_TRACING`), questions and found texts are sent there too.
+- A reference or an exact phrase is returned directly, without calling any model.
+- **One question at a time.** There are no follow-ups and nothing is stored between questions.
+- **Limits:** the router and the model are judgements and can be wrong. A distress or ruling
+  message can be missed, and an ordinary question can be refused, in particular a personal
+  situation phrased as a question. The `injection` route is a first layer, not full protection:
+  a cleverly worded attempt can pass. The status is not a ruling or a guarantee.
 
 ## Evaluating answers
 
 ```bash
+uv run sanad-agentic-rag eval-routes          # estimate calls and tokens; sends nothing
+uv run sanad-agentic-rag eval-routes --run    # check the router and write the report
 uv run sanad-agentic-rag eval-answers         # estimate calls and tokens; sends nothing
 uv run sanad-agentic-rag eval-answers --run   # ask every kept question and write the report
 ```
 
-The last run is in [eval/answers_report.md](eval/answers_report.md). It is a single run on a small
-set, and the prompt was written after seeing the unanswerable questions, so treat it as a smoke
-test rather than an accuracy figure. Vectors of the test questions are cached; chat calls are paid
-for on every run.
+- **Router:** [eval/routes_report.md](eval/routes_report.md) checks the router on 47 labelled cases
+  ([eval/routes.jsonl](eval/routes.jsonl)) and on every question of the retrieval test set. It is a
+  safety check: it counts misses of distress, injection and personal-ruling messages, and answerable
+  questions that were refused. The labels are our policy in examples, and the route descriptions
+  were adjusted once after a first run, so treat the numbers as a smoke test.
+- **Answers:** [eval/answers_report.md](eval/answers_report.md) is a single run on a small set, and
+  the prompt was written after seeing the unanswerable questions, so treat it as a smoke test too.
+  It predates the router.
+- Vectors of the test questions are cached; router and chat calls are paid for on every run.
 
 ## Comparing search setups
 
@@ -213,6 +247,29 @@ uv run ruff check .
 uv run ruff format .
 uv run pytest
 ```
+
+Long commands are collected in a [justfile](justfile). Install [just](https://just.systems) once
+(`winget install Casey.Just`), then `just` lists them: `just check`, `just up`, `just ask "..."`.
+Its recipes also set `LANGSMITH_TRACING=false`.
+
+### Seeing the graph
+
+[LangGraph Studio](https://docs.langchain.com/oss/python/langgraph/studio) draws the graph and
+steps through a question node by node. It reads [langgraph.json](langgraph.json).
+
+1. Put `LANGSMITH_API_KEY` in your `.env` (a free [LangSmith](https://smith.langchain.com) account).
+   The same file holds your router, chat and embedding settings, which the server also loads.
+2. For a question that is searched, start OpenSearch first: `just up`. Greetings, refused routes and
+   `2:255` need no OpenSearch.
+3. `just studio` (or `uv run langgraph dev`) starts a local server and opens Studio in your browser.
+   Studio is a page on smith.langchain.com that connects to the server on your machine.
+4. Choose the graph `sanad`. Enter the input as `{"query": "ما حكم الربا؟"}` and submit. The nodes
+   light up in turn: `lookup`, `route`, then `retrieve` and `select` for a searched question, and
+   `assemble` last. Click a node to see its input and output. The finished `answer` is in the state.
+5. You can edit a state and rerun from any node, which is useful for trying a changed prompt.
+
+`just studio` keeps `LANGSMITH_TRACING` off, so questions and found texts are not sent to
+LangSmith: the key is only used to sign in. Your browser does show them.
 
 ## License
 

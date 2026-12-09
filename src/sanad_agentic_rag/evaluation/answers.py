@@ -53,7 +53,7 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
     failed = sum(o.answer.status is AnswerStatus.FAILED for o in called)
 
     status_rows = []
-    for expected in (AnswerStatus.ANSWERED, AnswerStatus.INSUFFICIENT, AnswerStatus.RULING):
+    for expected in (AnswerStatus.ANSWERED, AnswerStatus.OUT_OF_SCOPE, AnswerStatus.RULING):
         group = [o for o in outcomes if o.expected is expected]
         got = [sum(o.answer.status is status for o in group) for status in AnswerStatus]
         status_rows.append(f"| {expected} | {len(group)} | " + " | ".join(map(str, got)) + " |")

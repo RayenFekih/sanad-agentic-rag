@@ -52,5 +52,5 @@ def test_report_counts_statuses_and_selection():
     assert "| Questions with an expected record retrieved | 100.0% (2/2) |" in text
     assert "| Questions with an expected record selected | 50.0% (1/2) |" in text
     assert "| Selected records that were expected | 50.0% (1/2) |" in text
-    assert "| answered | 2 | 1 | 0 | 0 | 1 |" in text
+    assert "| answered | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |" in text
     assert "| bad |" in text and "| good |" not in text

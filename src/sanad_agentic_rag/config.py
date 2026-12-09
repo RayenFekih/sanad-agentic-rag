@@ -37,3 +37,8 @@ class Settings(BaseSettings):
     """Any OpenAI-compatible Chat Completions API. Questions and found texts are sent to it."""
     chat_api_key: SecretStr | None = None
     chat_model: str = "gpt-6-luna"
+    router_base_url: str = "https://api.typesafe.ai/v1"
+    """A TypeSafe System One API (Jev), at TypeSafe or a provider that serves it. Questions are
+    sent to it."""
+    router_api_key: SecretStr | None = None
+    router_model: str = "jev-latest"

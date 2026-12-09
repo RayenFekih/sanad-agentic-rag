@@ -2,21 +2,30 @@
 
 import argparse
 import hashlib
+import json
 import sqlite3
 import sys
 import time
 import webbrowser
 from pathlib import Path
 
+import httpx
 from openai import OpenAIError
 from opensearchpy import NotFoundError, OpenSearchException
 
-from sanad_agentic_rag.answer import prompts
-from sanad_agentic_rag.answer.graph import Answerer, answer
-from sanad_agentic_rag.answer.model import openai_chat, probe
 from sanad_agentic_rag.config import Settings
-from sanad_agentic_rag.evaluation import answers, benchmark
+from sanad_agentic_rag.evaluation import answers, benchmark, routes
 from sanad_agentic_rag.evaluation.review import Review, make_server
+from sanad_agentic_rag.graph import prompts
+from sanad_agentic_rag.graph.answerer import Answerer, answer
+from sanad_agentic_rag.graph.model import (
+    jev_router,
+    openai_chat,
+    probe,
+    probe_router,
+    settings_router,
+)
+from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import Answer, Dataset, SearchResults, SourceStamp, SourceType
@@ -135,6 +144,15 @@ def _parser() -> argparse.ArgumentParser:
     scoring.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
     scoring.add_argument("--report", type=Path, default=Path("eval/answers_report.md"))
     scoring.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
+
+    routing = commands.add_parser(
+        "eval-routes",
+        help="check the router on labelled cases; without --run, only estimate and send nothing",
+    )
+    routing.add_argument("--run", action="store_true", help="send the cases to the router")
+    routing.add_argument("--cases", type=Path, default=Path("eval/routes.jsonl"))
+    routing.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    routing.add_argument("--report", type=Path, default=Path("eval/routes_report.md"))
 
     bench = commands.add_parser(
         "benchmark",
@@ -276,6 +294,57 @@ def run_eval_answers(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_eval_routes(args: argparse.Namespace) -> int:
+    """Only the router is called: no search, no embeddings, no chat model."""
+    try:
+        settings = Settings()
+        cases = routes.load_cases(args.cases, args.questions)
+        fixed = count_tokens(json.dumps(prompts.ROUTE_QUESTION, ensure_ascii=False))
+
+        if not args.run:
+            # Jev adds about 270 tokens of its own to each request, per TunAI's documentation.
+            tokens = sum(fixed + count_tokens(case.question) + 270 for case in cases)
+            print(f"{len(cases)} cases to {settings.router_model}, one call each")
+            print(f"  input tokens, roughly: {tokens:,}")
+            print("nothing was sent; add --run to send")
+            return 0
+
+        router = settings_router(settings)
+        outcomes, errors, in_a_row, tokens = [], {}, 0, 0
+        for number, case in enumerate(cases, 1):
+            started = time.perf_counter()
+            try:
+                verdict = router(settings.router_model, case.question, prompts.ROUTE_QUESTION)
+            except (ValueError, httpx.HTTPError) as error:
+                errors[case.id] = str(error)[:200]
+                in_a_row += 1
+                if in_a_row == 3:
+                    raise
+                continue
+            in_a_row = 0
+            tokens += verdict.input_tokens
+            try:
+                got = check_route(verdict.choice)
+            except ValueError:
+                got = None
+            outcomes.append(
+                routes.Outcome(
+                    case=case,
+                    got=got,
+                    confidence=verdict.confidence,
+                    seconds=time.perf_counter() - started,
+                )
+            )
+            print(f"  {number} of {len(cases)}", flush=True)
+        text = routes.report(outcomes, settings.router_model, errors, tokens)
+        args.report.write_text(text, encoding="utf-8", newline="\n")
+    except (ValueError, OSError, httpx.HTTPError) as error:
+        print(f"eval-routes failed: {error}", file=sys.stderr)
+        return 1
+    print(f"report: {args.report}")
+    return 0
+
+
 def run_search(args: argparse.Namespace) -> int:
     """Both `search` and `ask`."""
     try:
@@ -297,7 +366,14 @@ def run_search(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
+    except (
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        OpenAIError,
+        OpenSearchException,
+        httpx.HTTPError,
+    ) as error:
         print(f"{args.command} failed: {error}", file=sys.stderr)
         return 1
     show(found)
@@ -310,6 +386,14 @@ def run_probe(settings: Settings) -> int:
     chat = openai_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
     probe(chat, settings.chat_model)
     print(f"{settings.chat_model} at {settings.chat_base_url}: the reply fits the strict schema")
+    if not settings.router_api_key:
+        raise ValueError("SANAD_ROUTER_API_KEY is not set")
+    router = jev_router(settings.router_base_url, settings.router_api_key.get_secret_value())
+    verdict = probe_router(router, settings.router_model)
+    print(
+        f"{settings.router_model} at {settings.router_base_url}: chose {verdict.choice!r} "
+        f"for a greeting, confidence {verdict.confidence:.2f}"
+    )
     return 0
 
 
@@ -319,6 +403,8 @@ def show(found: SearchResults | Answer) -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     if isinstance(found, Answer):
         print(f"status: {found.status}")
+        if found.route:
+            print(f"route: {found.route} (confidence {found.route_confidence:.2f})")
         if found.message:
             print(found.message)
     if found.exact_match is False:
@@ -532,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
         return serve_review(args)
     if args.command == "eval-answers":
         return run_eval_answers(args)
+    if args.command == "eval-routes":
+        return run_eval_routes(args)
     if args.command == "benchmark":
         return run_benchmark(args)
     if args.command == "index":

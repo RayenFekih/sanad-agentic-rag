@@ -1,7 +1,15 @@
 """Code checks on what the model returned. They do not judge whether the choice is a good one."""
 
-from sanad_agentic_rag.answer.model import Selection
-from sanad_agentic_rag.models import AnswerStatus
+from sanad_agentic_rag.graph.model import Selection
+from sanad_agentic_rag.models import AnswerStatus, Route
+
+
+def check_route(choice: str) -> Route:
+    """Raises `ValueError` if the router named a route that does not exist."""
+    try:
+        return Route(choice)
+    except ValueError:
+        raise ValueError(f"the router chose {choice!r}, which is not a route") from None
 
 
 def check_selection(content: str, labels: list[str]) -> Selection:
