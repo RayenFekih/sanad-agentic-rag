@@ -199,3 +199,21 @@ def test_an_unknown_route_fails_without_searching():
 
 def test_every_route_has_a_description_for_the_router():
     assert set(prompts.ROUTE_CRITERIA) == {route.value for route in Route}
+
+
+def test_texts_for_studio_are_the_selected_records_as_stored():
+    from sanad_agentic_rag.graph.build import graph
+    from sanad_agentic_rag.graph.nodes import Context
+
+    def chat(model, messages, response_format):
+        return Reply(content=reply("answered", "H1", "A1"))
+
+    def router(model, state, question):
+        return Verdict(choice="search", probabilities={}, confidence=1)
+
+    context = Context(Settings(_env_file=None), FakeSearcher(), router, chat)
+    texts = graph.invoke({"query": "q"}, context=context)["texts"]
+    assert [t["kind"] for t in texts] == ["quran", "hadith"]
+    assert texts[0]["ayat"] == [{"ref": "2:1", "text": " نص العرض "}]
+    assert texts[1]["text"] == HADITH.text and texts[1]["grade"] is None
+    assert texts[1]["source"] == "a (version 1)"

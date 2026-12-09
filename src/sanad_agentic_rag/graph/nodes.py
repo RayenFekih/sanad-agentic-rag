@@ -64,6 +64,8 @@ class Context:
     searcher: Searcher | None = None
     router: Router | None = None
     chat: Chat | None = None
+    thread_id: str | None = None
+    """Set by LangGraph Studio on every run. Not used."""
 
 
 _default = threading.local()
@@ -101,6 +103,8 @@ class State(TypedDict, total=False):
     prompt_tokens: int
     completion_tokens: int
     answer: Answer
+    texts: list[dict]
+    """The selected records as plain dicts, for reading a run in LangGraph Studio."""
 
 
 def _entry(searcher: Searcher, label: str, result: QuranResult | HadithResult) -> str:
@@ -138,6 +142,33 @@ def route(state: State, runtime: Runtime[Context]) -> State:
 
 def after_route(state: State) -> str:
     return "retrieve" if state["route"] in SEARCHING else "assemble"
+
+
+def _source(sources: list) -> str:
+    return "; ".join(f"{s.attribution} (version {s.version})" for s in sources)
+
+
+def _plain(result: QuranResult | HadithResult) -> dict:
+    """A result as plain dicts and strings. The text is exactly as stored."""
+    if isinstance(result, HadithResult):
+        return {
+            "kind": "hadith",
+            "id": result.id,
+            "title": result.title,
+            "text": result.text,
+            "explanation": result.explanation,
+            "grade": result.grade,
+            "attribution": result.attribution,
+            "reference": result.reference,
+            "source": _source([result.source]),
+        }
+    return {
+        "kind": "quran",
+        "ayat": [{"ref": f"{a.sura}:{a.aya}", "text": a.uthmani} for a in result.ayat],
+        "tafsir_name": result.tafsir_name,
+        "tafsir": result.tafsir,
+        "source": _source(result.sources),
+    }
 
 
 def retrieve(state: State, runtime: Runtime[Context]) -> State:
@@ -237,5 +268,6 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
             prompt_tokens=state.get("prompt_tokens", 0),
             completion_tokens=state.get("completion_tokens", 0),
             router_tokens=state.get("router_tokens", 0),
-        )
+        ),
+        "texts": [_plain(result) for result in (*ayat, *hadith)],
     }
