@@ -56,3 +56,6 @@ build/
 
 # Docker-related
 docker-compose.override.yml
+
+# LangGraph Studio state: holds questions and source texts
+.langgraph_api/
