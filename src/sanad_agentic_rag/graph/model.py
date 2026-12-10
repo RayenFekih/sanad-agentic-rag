@@ -84,29 +84,6 @@ class Selection(Record):
     selected: list[str]
 
 
-def selection_format(labels: list[str]) -> dict:
-    """A strict JSON schema. The labels on offer are listed, and checked again in code."""
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "selection",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "status": {
-                        "type": "string",
-                        "enum": ["answered", "insufficient_evidence", "ruling_requested"],
-                    },
-                    "selected": {"type": "array", "items": {"type": "string", "enum": labels}},
-                },
-                "required": ["status", "selected"],
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
 class Plan(Record):
     """Search queries per source. They are searched, never shown."""
 
@@ -244,11 +221,26 @@ def settings_chat(settings: Settings) -> Chat:
     return chat
 
 
+def settings_tool_chat(settings: Settings) -> ToolChat:
+    """As `settings_chat`, for the agents."""
+    built: list[ToolChat] = []
+
+    def chat(model: str, messages: list[dict], tools: list[dict]) -> Turn:
+        if not built:
+            key = settings.chat_api_key
+            if not key:
+                raise ValueError("SANAD_CHAT_API_KEY is not set")
+            built.append(openai_tool_chat(settings.chat_base_url, key.get_secret_value()))
+        return built[0](model, messages, tools)
+
+    return chat
+
+
 def probe(chat: Chat, model: str) -> None:
     """One tiny call. Raises if the reply does not fit the schema."""
     messages = [{"role": "user", "content": prompts.PROBE}]
-    reply = chat(model, messages, selection_format(["A1"]))
-    Selection.model_validate_json(reply.content)
+    reply = chat(model, messages, plan_format())
+    Plan.model_validate_json(reply.content)
 
 
 def probe_tools(chat: ToolChat, model: str) -> None:

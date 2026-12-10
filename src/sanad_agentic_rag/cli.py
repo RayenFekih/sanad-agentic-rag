@@ -242,11 +242,15 @@ def run_eval_answers(args: argparse.Namespace) -> int:
                 sum(count_tokens(d.text) for d in documents) / len(documents)
                 for documents in (quran, hadith)
             )
-            per_call = count_tokens(prompts.SELECT_SYSTEM) + average * settings.search_top_k
+            sources, queries = len(SourceType), settings.plan_max_queries
+            first = count_tokens(prompts.RESEARCH_RULES) + average * settings.search_top_k * queries
+            per_question = count_tokens(prompts.PLAN_SYSTEM) + sources * first
+            embeddings = sources * (queries + settings.max_tool_calls) * len(questions)
+            turns = sources * (settings.max_tool_calls + 1)
             print(f"{len(questions)} questions to {settings.chat_model}")
-            print(f"  chat calls: {len(questions)}, up to {2 * len(questions)} with retries")
-            print(f"  query embeddings: at most {len(questions)}; cached ones are not sent again")
-            print(f"  prompt tokens, roughly: {per_call * len(questions):,.0f} without retries")
+            print(f"  chat calls per question: 1 planner, {sources} to {turns} researcher turns")
+            print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
+            print(f"  prompt tokens, at least: {per_question * len(questions):,.0f}")
             print("  completion tokens depend on the model and are not estimated")
             print("nothing was sent; add --run to send")
             return 0
@@ -410,6 +414,10 @@ def show(found: SearchResults | Answer) -> None:
         print(f"status: {found.status}")
         if found.route:
             print(f"route: {found.route} (confidence {found.route_confidence:.2f})")
+        for source, queries in found.plan.items():
+            print(f"searched {source}: {' | '.join(queries)}")
+        for use in found.tool_calls:
+            print(f"tool ({use.source}): {use.name} {use.arguments}")
         if found.message:
             print(found.message)
     if found.exact_match is False:

@@ -4,7 +4,14 @@ from collections.abc import Sequence
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph.build import graph
-from sanad_agentic_rag.graph.model import Chat, Router, settings_chat, settings_router
+from sanad_agentic_rag.graph.model import (
+    Chat,
+    Router,
+    ToolChat,
+    settings_chat,
+    settings_router,
+    settings_tool_chat,
+)
 from sanad_agentic_rag.graph.nodes import Context, State
 from sanad_agentic_rag.models import Answer, SourceType
 from sanad_agentic_rag.search.query import Searcher
@@ -20,6 +27,7 @@ class Answerer:
         searcher: Searcher | None = None,
         router: Router | None = None,
         chat: Chat | None = None,
+        agent: ToolChat | None = None,
     ) -> None:
         settings = settings or Settings()
         self._searcher = searcher or Searcher(settings)
@@ -28,6 +36,7 @@ class Answerer:
             self._searcher,
             router or settings_router(settings),
             chat or settings_chat(settings),
+            agent or settings_tool_chat(settings),
         )
 
     def __enter__(self) -> "Answerer":
@@ -51,13 +60,7 @@ class Answerer:
             "grades": grades,
             "top_k": top_k,
         }
-        state: State = {
-            "query": query,
-            "filters": filters,
-            "attempts": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-        }
+        state: State = {"query": query, "filters": filters}
         return graph.invoke(state, context=self._context)["answer"]
 
 

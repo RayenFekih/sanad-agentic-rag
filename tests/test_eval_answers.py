@@ -10,14 +10,15 @@ def hadith(number: int) -> HadithResult:
     return HadithResult(id=number, title="عنوان", text="ذَهَبَ الوَلَدُ", source=SOURCE)
 
 
-def outcome(question_id, expected, status, relevant=(), selected=(), attempts=1) -> Outcome:
+def outcome(question_id, expected, status, relevant=(), selected=(), retries=0) -> Outcome:
     answer = Answer(
         query="q",
         status=status,
         mode="hybrid",
         hadith=[hadith(n) for n in selected],
         retrieved=[hadith(1), hadith(2)],
-        attempts=attempts,
+        turns=2,
+        retries=retries,
     )
     return Outcome(
         question_id=question_id,
@@ -42,7 +43,7 @@ def test_report_counts_statuses_and_selection():
         [
             outcome("good", "answered", "answered", relevant=[1], selected=[1, 2]),
             # The unreviewed results of a failed answer do not count as selected.
-            outcome("bad", "answered", "failed", relevant=[2], selected=[1, 2], attempts=2),
+            outcome("bad", "answered", "failed", relevant=[2], selected=[1, 2], retries=1),
             outcome("off", "insufficient_evidence", "insufficient_evidence"),
         ],
         "m",

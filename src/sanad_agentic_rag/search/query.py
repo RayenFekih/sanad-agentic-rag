@@ -194,6 +194,14 @@ class Searcher:
         keys = [(ayah.sura, ayah.aya) for ayah in result.ayat]
         return passage_text(self._store, keys, result.tafsir, with_ayat=True)
 
+    def hadith_notes(self, hadith_id: int) -> str:
+        """The word meanings and benefits of one record, for a model to read. Never displayed."""
+        hadith = self._store.get_hadith(hadith_id)
+        if not hadith:
+            raise ValueError(f"no such hadith: {hadith_id}")
+        meanings = [" : ".join(w.model_dump().values()) for w in hadith.words_meanings or []]
+        return embedding_copy(" ".join([*meanings, *(hadith.hints or [])]))
+
     def _hybrid(
         self, query: str, wanted: list[SourceType], filters: list[dict], top_k: int
     ) -> dict:

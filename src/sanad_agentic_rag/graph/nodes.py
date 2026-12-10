@@ -2,27 +2,31 @@
 
 `build.py` wires these together. Nodes get their searcher and models from the run's `Context`, so
 nothing here is global. The router decides what a message is before anything is searched; the
-chat model then only returns labels and a status. Every text in an `Answer` comes from the store
-or is a fixed message. Reference and phrase lookups are answered without any model.
+planner then writes search queries, and one researcher per source returns labels and a status.
+Every text in an `Answer` comes from the store or is a fixed message. Reference and phrase
+lookups are answered without any model.
 """
 
+import operator
 import threading
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 from langgraph.runtime import Runtime
+from langgraph.types import Send
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.model import (
     Chat,
     Router,
-    Selection,
-    selection_format,
+    ToolChat,
     settings_chat,
     settings_router,
+    settings_tool_chat,
 )
-from sanad_agentic_rag.graph.validate import check_route, check_selection
+from sanad_agentic_rag.graph.research import Findings, make_plan, research
+from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.models import (
     Answer,
     AnswerStatus,
@@ -31,10 +35,9 @@ from sanad_agentic_rag.models import (
     Route,
     SearchMode,
     SearchResults,
+    SourceType,
 )
-from sanad_agentic_rag.search.query import Searcher
-
-ATTEMPTS = 2
+from sanad_agentic_rag.search.query import Searcher, is_quoted
 
 SEARCHING = (Route.SEARCH, Route.GENERAL_RULING)
 """The routes that go on to search. Every other route ends with a fixed message and no texts."""
@@ -47,9 +50,6 @@ REFUSALS = {
     Route.GREETING: (AnswerStatus.GREETING, prompts.GREETING_MESSAGE),
     Route.INJECTION: (AnswerStatus.INJECTION, prompts.INJECTION_MESSAGE),
 }
-
-Evidence = dict[str, QuranResult | HadithResult]
-"""Per-request labels to results. A model cannot name a record that is not in here."""
 
 
 @dataclass
@@ -64,6 +64,7 @@ class Context:
     searcher: Searcher | None = None
     router: Router | None = None
     chat: Chat | None = None
+    agent: ToolChat | None = None
     thread_id: str | None = None
     """Set by LangGraph Studio on every run. Not used."""
 
@@ -79,7 +80,11 @@ def default_context() -> Context:
     if not hasattr(_default, "context"):
         settings = Settings()
         _default.context = Context(
-            settings, Searcher(settings), settings_router(settings), settings_chat(settings)
+            settings,
+            Searcher(settings),
+            settings_router(settings),
+            settings_chat(settings),
+            settings_tool_chat(settings),
         )
     return _default.context
 
@@ -96,31 +101,29 @@ class State(TypedDict, total=False):
     route: Route | None
     confidence: float
     router_tokens: int
-    evidence: Evidence
-    messages: list[dict]
-    selection: Selection | None
-    attempts: int
-    prompt_tokens: int
-    completion_tokens: int
+    plan: dict[SourceType, list[str]]
+    planner_prompt_tokens: int
+    planner_completion_tokens: int
+    findings: Annotated[list[Findings], operator.add]
+    """One per researcher. They run in parallel, so their results are added up."""
     answer: Answer
     texts: list[dict]
     """The selected records as plain dicts, for reading a run in LangGraph Studio."""
 
 
-def _entry(searcher: Searcher, label: str, result: QuranResult | HadithResult) -> str:
-    lines = [f"[{label}] {searcher.model_text(result)}"]
-    if isinstance(result, HadithResult):
-        # A missing grade or attribution is left out, never filled in.
-        if result.grade:
-            lines.append(prompts.EVIDENCE_GRADE.format(grade=result.grade))
-        if result.attribution:
-            lines.append(prompts.EVIDENCE_ATTRIBUTION.format(attribution=result.attribution))
-    return "\n".join(lines)
+class Task(TypedDict):
+    """What one researcher is started with."""
+
+    query: str
+    filters: dict
+    source: SourceType
+    queries: list[str]
+    token_budget: int
 
 
 def lookup(state: State, runtime: Runtime[Context]) -> State:
     found = _context(runtime).searcher.lookup(state["query"], **state.get("filters", {}))
-    return {"found": found, "evidence": {}} if found else {}
+    return {"found": found} if found else {}
 
 
 def after_lookup(state: State) -> str:
@@ -141,7 +144,7 @@ def route(state: State, runtime: Runtime[Context]) -> State:
 
 
 def after_route(state: State) -> str:
-    return "retrieve" if state["route"] in SEARCHING else "assemble"
+    return "plan" if state["route"] in SEARCHING else "assemble"
 
 
 def _source(sources: list) -> str:
@@ -171,102 +174,112 @@ def _plain(result: QuranResult | HadithResult) -> dict:
     }
 
 
-def retrieve(state: State, runtime: Runtime[Context]) -> State:
-    searcher = _context(runtime).searcher
-    found = searcher.search(state["query"], **state.get("filters", {}))
-    if found.mode is not SearchMode.HYBRID:
-        return {"found": found, "evidence": {}}
-    evidence: Evidence = {f"A{n}": result for n, result in enumerate(found.ayat, 1)}
-    evidence |= {f"H{n}": result for n, result in enumerate(found.hadith, 1)}
-    listing = "\n\n".join(_entry(searcher, label, result) for label, result in evidence.items())
-    user = prompts.SELECT_USER.format(question=found.query, evidence=listing)
-    messages = [
-        {"role": "system", "content": prompts.SELECT_SYSTEM},
-        {"role": "user", "content": user},
-    ]
-    return {"found": found, "evidence": evidence, "messages": messages}
-
-
-def after_retrieve(state: State) -> str:
-    return "select" if state["evidence"] else "assemble"
-
-
-def select(state: State, runtime: Runtime[Context]) -> State:
+def plan(state: State, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
-    labels = list(state["evidence"])
-    reply = context.chat(context.settings.chat_model, state["messages"], selection_format(labels))
-    update: State = {
-        "attempts": state.get("attempts", 0) + 1,
-        "prompt_tokens": state.get("prompt_tokens", 0) + reply.prompt_tokens,
-        "completion_tokens": state.get("completion_tokens", 0) + reply.completion_tokens,
+    # The first round starts a researcher for every source the caller allows.
+    sources = [SourceType(s) for s in state.get("filters", {}).get("sources") or SourceType]
+    queries, reply = make_plan(context.chat, context.settings, state["query"], sources)
+    return {
+        "plan": queries,
+        "planner_prompt_tokens": reply.prompt_tokens if reply else 0,
+        "planner_completion_tokens": reply.completion_tokens if reply else 0,
     }
-    try:
-        update["selection"] = check_selection(reply.content, labels)
-    except ValueError as error:
-        update["selection"] = None
-        update["messages"] = [
-            *state["messages"],
-            {"role": "assistant", "content": reply.content},
-            {"role": "user", "content": prompts.RETRY.format(error=error)},
-        ]
-    return update
 
 
-def after_select(state: State) -> str:
-    return "assemble" if state["selection"] or state.get("attempts", 0) >= ATTEMPTS else "select"
+def after_plan(state: State, runtime: Runtime[Context]) -> list[Send]:
+    """One researcher for each source in the plan, run in parallel."""
+    budget = _context(runtime).settings.research_token_budget // len(state["plan"])
+    return [
+        Send(
+            f"{source}_researcher",
+            Task(
+                query=state["query"],
+                filters=state.get("filters", {}),
+                source=source,
+                queries=queries,
+                token_budget=budget,
+            ),
+        )
+        for source, queries in state["plan"].items()
+    ]
+
+
+def researcher(task: Task, runtime: Runtime[Context]) -> State:
+    context = _context(runtime)
+    found = research(context.agent, context.searcher, context.settings, **task)
+    return {"findings": [found]}
+
+
+def _merge(findings: list[Findings]) -> tuple[AnswerStatus, str | None]:
+    """One status, with its message, from the researchers' statuses."""
+    statuses = {f.status for f in findings}
+    if AnswerStatus.RULING in statuses:
+        return AnswerStatus.RULING, prompts.RULING_MESSAGE
+    if AnswerStatus.ANSWERED in statuses:
+        return AnswerStatus.ANSWERED, None
+    if statuses == {AnswerStatus.INSUFFICIENT}:
+        return AnswerStatus.INSUFFICIENT, prompts.INSUFFICIENT_MESSAGE
+    if statuses == {AnswerStatus.FAILED}:
+        return AnswerStatus.FAILED, prompts.FAILED_MESSAGE
+    return AnswerStatus.FAILED, prompts.PARTIAL_FAILED_MESSAGE
 
 
 def assemble(state: State, runtime: Runtime[Context]) -> State:
     found, route = state.get("found"), state.get("route")
-    evidence, selection = state.get("evidence", {}), state.get("selection")
-    ayat: list[QuranResult] = []
-    hadith: list[HadithResult] = []
+    findings = sorted(state.get("findings", []), key=lambda f: list(SourceType).index(f.source))
+    results: list[QuranResult | HadithResult] = []
     retrieved: list[QuranResult | HadithResult] = []
-    message = None
+    mode = exact_match = message = None
     if route in REFUSALS:
         status, message = REFUSALS[route]
+    elif findings:
+        mode = SearchMode.HYBRID
+        # A quoted phrase that the lookup did not find.
+        exact_match = False if is_quoted(state["query"]) else None
+        status, message = _merge(findings)
+        retrieved = [r for f in findings for r in f.retrieved]
+        if status is AnswerStatus.ANSWERED:
+            results = [r for f in findings if f.status is status for r in f.selected]
+            if route is Route.GENERAL_RULING:
+                message = prompts.GENERAL_RULING_NOTE
+        elif status is AnswerStatus.RULING:
+            # The backstop: a researcher saw a request for a ruling that the router missed.
+            retrieved = []
+        elif message == prompts.FAILED_MESSAGE:
+            # No source was reviewed, so what was found is shown as unreviewed.
+            results = retrieved
     elif found is None:
         # The router's reply was not one of the routes, so nothing was searched.
         status, message = AnswerStatus.FAILED, prompts.ROUTE_FAILED_MESSAGE
     else:
-        ayat, hadith = found.ayat, found.hadith
-        retrieved = [*found.ayat, *found.hadith]
-        if not evidence:
-            # A lookup is its own answer; an empty search has nothing to offer.
-            status = AnswerStatus.ANSWERED if ayat or hadith else AnswerStatus.INSUFFICIENT
-        elif selection is None:
-            status, message = AnswerStatus.FAILED, prompts.FAILED_MESSAGE
-        else:
-            status = AnswerStatus(selection.status)
-            chosen = [evidence[label] for label in selection.selected]
-            ayat = [r for r in chosen if isinstance(r, QuranResult)]
-            hadith = [r for r in chosen if isinstance(r, HadithResult)]
-            if status is AnswerStatus.RULING:
-                # The backstop: the selector saw a request for a ruling that the router missed.
-                ayat, hadith, retrieved = [], [], []
-                message = prompts.RULING_MESSAGE
-            elif status is AnswerStatus.INSUFFICIENT:
-                message = prompts.INSUFFICIENT_MESSAGE
-            elif route is Route.GENERAL_RULING:
-                message = prompts.GENERAL_RULING_NOTE
-        if not evidence and status is AnswerStatus.INSUFFICIENT:
-            message = prompts.INSUFFICIENT_MESSAGE
+        # A lookup is its own answer.
+        mode, exact_match = found.mode, found.exact_match
+        results = retrieved = [*found.ayat, *found.hadith]
+        status = AnswerStatus.ANSWERED if results else AnswerStatus.INSUFFICIENT
+        message = None if results else prompts.INSUFFICIENT_MESSAGE
+    ayat = [r for r in results if isinstance(r, QuranResult)]
+    hadith = [r for r in results if isinstance(r, HadithResult)]
+    planned = state.get("planner_prompt_tokens", 0), state.get("planner_completion_tokens", 0)
     return {
         "answer": Answer(
             query=state["query"].strip(),
             status=status,
             route=route,
             route_confidence=state.get("confidence"),
-            mode=found.mode if found else None,
-            exact_match=found.exact_match if found else None,
+            mode=mode,
+            exact_match=exact_match,
             message=message,
             ayat=ayat,
             hadith=hadith,
             retrieved=retrieved,
-            model=_context(runtime).settings.chat_model if state.get("attempts") else None,
-            attempts=state.get("attempts", 0),
-            prompt_tokens=state.get("prompt_tokens", 0),
-            completion_tokens=state.get("completion_tokens", 0),
+            model=_context(runtime).settings.chat_model if findings else None,
+            plan=state.get("plan", {}),
+            tool_calls=[use for f in findings for use in f.tool_calls],
+            turns=sum(f.turns for f in findings),
+            retries=sum(f.retries for f in findings),
+            prompt_tokens=planned[0] + sum(f.prompt_tokens for f in findings),
+            completion_tokens=planned[1] + sum(f.completion_tokens for f in findings),
+            planner_tokens=sum(planned),
             router_tokens=state.get("router_tokens", 0),
         ),
         "texts": [_plain(result) for result in (*ayat, *hadith)],

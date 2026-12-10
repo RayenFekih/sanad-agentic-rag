@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -63,15 +64,28 @@ _HADITH_COLUMNS = (
 
 
 class Store:
+    """Safe to read from several threads: each thread gets its own connection."""
+
     def __init__(self, path: Path | str) -> None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path)
-        self._db.row_factory = sqlite3.Row
+        self._path = Path(path)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._connections: list[sqlite3.Connection] = []
         self._db.executescript(_SCHEMA)
 
+    @property
+    def _db(self) -> sqlite3.Connection:
+        if not hasattr(self._local, "db"):
+            # Only `close` touches a connection from another thread.
+            db = sqlite3.connect(self._path, check_same_thread=False)
+            db.row_factory = sqlite3.Row
+            self._local.db = db
+            self._connections.append(db)
+        return self._local.db
+
     def close(self) -> None:
-        self._db.close()
+        for db in self._connections:
+            db.close()
 
     def __enter__(self) -> "Store":
         return self

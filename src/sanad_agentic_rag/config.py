@@ -38,7 +38,13 @@ class Settings(BaseSettings):
     chat_api_key: SecretStr | None = None
     chat_model: str = "gpt-6-luna"
     plan_max_queries: int = Field(default=3, ge=1)
-    """Search queries the planner may add per source. Each one is embedded."""
+    """Search queries per source before its researcher starts: the question as asked, then the
+    planner's. Each one is embedded."""
+    max_tool_calls: int = Field(default=4, ge=0)
+    """Tools each researcher may run after those first searches, `submit` not counted."""
+    research_token_budget: int = Field(default=40_000, ge=1)
+    """Chat tokens for the researchers of one question, split between them. A researcher that
+    has used its share may only submit."""
     router_base_url: str = "https://api.typesafe.ai/v1"
     """A TypeSafe System One API (Jev), at TypeSafe or a provider that serves it. Questions are
     sent to it."""

@@ -48,8 +48,8 @@ def _table(rows: Iterable[tuple[str, str]]) -> list[str]:
 
 
 def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
-    called = [o for o in outcomes if o.answer.attempts]
-    first_try = sum(o.answer.attempts == 1 and o.answer.status != "failed" for o in called)
+    called = [o for o in outcomes if o.answer.turns]
+    first_try = sum(not o.answer.retries and o.answer.status != "failed" for o in called)
     failed = sum(o.answer.status is AnswerStatus.FAILED for o in called)
 
     status_rows = []
@@ -131,6 +131,8 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
                 ),
                 ("Prompt tokens", f"{sum(o.answer.prompt_tokens for o in outcomes):,}"),
                 ("Completion tokens", f"{sum(o.answer.completion_tokens for o in outcomes):,}"),
+                ("Planner tokens, both kinds", f"{sum(o.answer.planner_tokens for o in called):,}"),
+                ("Tools run by researchers", f"{sum(len(o.answer.tool_calls) for o in called)}"),
             ]
         ),
         "",

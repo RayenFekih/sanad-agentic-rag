@@ -18,8 +18,8 @@ def check_plan(
 ) -> dict[SourceType, list[str]]:
     """The queries to search for each of `sources`, and no other source.
 
-    Empty and repeated queries are dropped, and at most `limit` are kept. A source left with
-    none, or a reply that is not a plan, searches the question as it was asked.
+    The question as asked always comes first. The planner's queries follow, without empty or
+    repeated ones, up to `limit` in all. A reply that is not a plan adds nothing.
     """
     try:
         plan = Plan.model_validate_json(content)
@@ -28,7 +28,7 @@ def check_plan(
     checked = {}
     for source in sources:
         queries: dict[str, str] = {}
-        for text in getattr(plan, source.value):
+        for text in (query, *getattr(plan, source.value)):
             key = " ".join(matching_copy(text).split())
             if key:
                 queries.setdefault(key, text.strip())

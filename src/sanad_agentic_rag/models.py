@@ -200,6 +200,14 @@ class AnswerStatus(StrEnum):
     searched; a failed selection leaves unreviewed search results."""
 
 
+class ToolUse(Record):
+    """One tool a researcher ran, as it asked for it."""
+
+    source: SourceType
+    name: str
+    arguments: str
+
+
 class Answer(Record):
     """Selected evidence with stored text. No sentence in it is written by a model."""
 
@@ -216,13 +224,21 @@ class Answer(Record):
     """A fixed message, never model output."""
     ayat: list[QuranResult] = []
     hadith: list[HadithResult] = []
-    """Both lists are most relevant first, as the model ordered them."""
+    """Both lists are most relevant first, as their researcher ordered them."""
     retrieved: list[QuranResult | HadithResult] = []
     """Everything search returned, selected or not."""
     model: str | None = None
     """None when no model was called."""
-    attempts: int = 0
+    plan: dict[SourceType, list[str]] = {}
+    """What was searched first in each source. Search input, not part of the answer."""
+    tool_calls: list[ToolUse] = []
+    turns: int = 0
+    """Model turns taken by the researchers."""
+    retries: int = 0
+    """Turns whose reply was rejected."""
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    """Both include the planner and every researcher."""
+    planner_tokens: int = 0
     router_tokens: int = 0
     """Input tokens sent to the router."""
