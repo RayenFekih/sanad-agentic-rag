@@ -6,6 +6,7 @@ a status and labels. Neither writes an answer. The limits are enforced here, not
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
+from sanad_agentic_rag.graph.grades import prefer_authentic
 from sanad_agentic_rag.graph.model import (
     Chat,
     Reply,
@@ -83,11 +84,15 @@ def research(
     turns = retries = prompt_tokens = completion_tokens = 0
 
     def findings(status: AnswerStatus, labels: list[str]) -> Findings:
+        selected = [box.found[label] for label in labels]
+        retrieved = list(box.found.values())
+        if source is SourceType.HADITH:
+            selected = prefer_authentic(selected, retrieved)
         return Findings(
             source=source,
             status=status,
-            selected=[box.found[label] for label in labels],
-            retrieved=list(box.found.values()),
+            selected=selected,
+            retrieved=retrieved,
             tool_calls=used,
             turns=turns,
             retries=retries,

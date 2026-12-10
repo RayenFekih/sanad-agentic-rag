@@ -224,7 +224,8 @@ class Answer(Record):
     """A fixed message, never model output."""
     ayat: list[QuranResult] = []
     hadith: list[HadithResult] = []
-    """Both lists are most relevant first, as their researcher ordered them."""
+    """Most relevant first, as their researcher ordered them. Hadith are first grouped by the
+    published grade, صحيح before حسن before the rest, with one record per narration."""
     retrieved: list[QuranResult | HadithResult] = []
     """Everything search returned, selected or not."""
     model: str | None = None

@@ -132,6 +132,15 @@ def test_each_researcher_returns_its_own_sources_records_as_stored():
     assert prompts.EVIDENCE_GRADE.split(":")[0] not in agent.sent["H"][0][0][1]["content"]
 
 
+def test_the_hadith_selection_puts_the_better_grade_first():
+    hasan = HADITH.model_copy(update={"grade": "حسن"})
+    sahih = SECOND.model_copy(update={"grade": "صحيح"})
+    found, *_ = ask(
+        hadith=[[submit("answered", "H1", "H2")]], searcher=FakeSearcher(hadith=(hasan, sahih))
+    )
+    assert found.hadith == [sahih, hasan]
+
+
 def test_only_the_allowed_sources_get_a_researcher():
     found, agent, *_ = ask(sources=[SourceType.HADITH])
     assert (found.ayat, found.hadith, agent.sent["A"]) == ([], [HADITH], [])
