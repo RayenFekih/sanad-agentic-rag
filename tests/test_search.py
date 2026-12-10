@@ -80,6 +80,16 @@ def test_phrase_in_hadith_respects_filters(db):
         assert found.hadith[0].source.attribution == "Source: HadeethEnc.com"
 
 
+def test_what_the_researchers_tools_read_from_the_store(db):
+    with searcher(db) as s:
+        passage = s.search("2:1").ayat[0]
+        assert [r.ayat[0].aya for r in s.neighbours(passage)] == [2]
+        assert s.subcategories() == [(7, "تصنيف")]
+        assert s.subcategories(7) == []
+        assert s.category_within(7, [7]) and not s.category_within(7, [8])
+        assert s.hadith_notes(1) == "المدرسة : مكان التعلم فائدة أولى فائدة ثانية"
+
+
 @pytest.mark.skipif(not URL, reason="needs OpenSearch")
 def test_hybrid_returns_stored_text_and_a_missed_phrase_says_so(db, tmp_path):
     client = connect(URL)

@@ -194,6 +194,33 @@ class Searcher:
         keys = [(ayah.sura, ayah.aya) for ayah in result.ayat]
         return passage_text(self._store, keys, result.tafsir, with_ayat=True)
 
+    def neighbours(self, result: QuranResult) -> list[QuranResult]:
+        """The passages just before and after this one, within its sura."""
+        first, last = result.ayat[0], result.ayat[-1]
+        keys = [(first.sura, first.aya - 1), (last.sura, last.aya + 1)]
+        return [self._quran_result(self._passage_of[k]) for k in keys if k in self._passage_of]
+
+    def subcategories(self, parent: int = 0) -> list[tuple[int, str]]:
+        """The hadith categories directly under one, as ID and title. 0 gives the top ones."""
+        return [(c.id, c.title) for c in self._store.iter_categories() if c.parent_id == parent]
+
+    def category_within(self, category: int, allowed: Sequence[int]) -> bool:
+        """Whether a category is one of `allowed` or lies under one of them."""
+        return not self._with_parents([category]).isdisjoint(allowed)
+
+    def _with_parents(self, categories: Sequence[int]) -> set[int]:
+        parents = self._category_parents
+        within: set[int] = set()
+        for category in categories:
+            while category in parents and category not in within:
+                within.add(category)
+                category = parents[category]
+        return within
+
+    @cached_property
+    def _category_parents(self) -> dict[int, int]:
+        return {c.id: c.parent_id for c in self._store.iter_categories()}
+
     def hadith_notes(self, hadith_id: int) -> str:
         """The word meanings and benefits of one record, for a model to read. Never displayed."""
         hadith = self._store.get_hadith(hadith_id)
@@ -286,7 +313,6 @@ class Searcher:
     def _phrase_in_hadith(
         self, phrase: str, categories: Sequence[int] | None, grades: Sequence[str] | None
     ) -> list[HadithResult]:
-        parents = {c.id: c.parent_id for c in self._store.iter_categories()}
         results = []
         for hadith_id, words in self._hadith_words:
             if phrase not in words:
@@ -294,14 +320,8 @@ class Searcher:
             result = self._hadith_result(hadith_id)
             if grades and result.grade not in grades:
                 continue
-            if categories:
-                within: set[int] = set()
-                for category in result.category_ids:
-                    while category in parents and category not in within:
-                        within.add(category)
-                        category = parents[category]
-                if within.isdisjoint(categories):
-                    continue
+            if categories and self._with_parents(result.category_ids).isdisjoint(categories):
+                continue
             results.append(result)
         return results
 
