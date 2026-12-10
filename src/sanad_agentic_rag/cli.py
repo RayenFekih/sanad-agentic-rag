@@ -250,7 +250,9 @@ def run_eval_answers(args: argparse.Namespace) -> int:
             print(f"{len(questions)} questions to {settings.chat_model}")
             print(f"  chat calls per question: 1 planner, {sources} to {turns} researcher turns")
             print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
-            print(f"  prompt tokens, at least: {per_question * len(questions):,.0f}")
+            tokens = per_question * len(questions)
+            print(f"  prompt tokens of the first turns, roughly: {tokens:,.0f}")
+            print("  overlapping results lower this and further turns raise it")
             print("  completion tokens depend on the model and are not estimated")
             print("nothing was sent; add --run to send")
             return 0

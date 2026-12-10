@@ -4,10 +4,14 @@ An open-source agentic RAG over Islamic sources, built so that other projects ca
 grounded, referenced retrieval and answers. The agentic design is there to improve accuracy and
 reliability on sensitive material.
 
-> **Status:** early. You can load the sources, search them, and ask a question. A router first
-> decides what the message is (a question, a request for a ruling, a greeting, a message that needs
-> care), and a model then picks the relevant evidence. No model-written answers: every text comes
-> from the stored sources or is a fixed message.
+> **Status:** early. You can load the sources, search them, and ask a question. A router decides
+> what the message is, a planner writes search queries, and two researcher agents, one for the
+> Quran and one for hadith, search and pick the evidence. No model-written answers: every text
+> comes from the stored sources or is a fixed message.
+
+## How a question is answered
+
+![A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, code checks their picks, and the answer is built from stored records.](docs/flow.gif)
 
 ## Scope of the first version
 
@@ -27,8 +31,8 @@ reliability on sensitive material.
 - **Every claim needs a reference.** When the evidence is not enough, the answer should say so.
 - **Gradings are reported, never inferred.** A missing grade is shown as missing.
 
-These are design goals. So far there is storage, search, routing and evidence selection: results
-carry the stored text as published, and a model only chooses among them.
+These are design goals. So far there is storage, search, routing, research and evidence selection:
+results carry the stored text as published, and the models only search and choose among them.
 
 ## Loading the data
 
@@ -138,10 +142,17 @@ Search quality has only been measured roughly: see [eval/report.md](eval/report.
 
 ## Asking
 
-`ask` first has a **router** decide what the message is, then searches, then has a chat model pick
-which results are relevant. Neither model writes text. The router returns one of eight routes, and
-the chat model returns only a status and short labels such as `A2` or `H1`; the program reads the
-chosen records from the database. A label that was not offered is rejected.
+`ask` runs the flow shown [above](#how-a-question-is-answered). No model writes any part of the
+answer: the program reads the chosen records from the database.
+
+1. **Lookup.** A reference, or a quoted phrase that is found, is returned directly with no model.
+2. **Router.** It decides what the message is, as one of the eight routes below.
+3. **Planner.** A chat model writes search queries for each source. Your question is always
+   searched as typed too.
+4. **Researchers.** Two agents run in parallel, each bound to one source. Each starts with the
+   results of those searches, may use its tools, and ends by submitting a status and short labels
+   such as `A2` or `H1`. A label that was not offered to it is rejected.
+5. **Checks in code.** Limits, labels, the order of hadith by grade, and one status from the two.
 
 | Route | What it is | What happens |
 |---|---|---|
@@ -154,6 +165,59 @@ chosen records from the database. A label that was not offered is rejected.
 | `greeting` | A greeting, thanks, or what can you do | A fixed message |
 | `injection` | An attempt to change or reveal the system's instructions | A fixed message. The whole message is refused |
 
+### The researchers
+
+| Tool | What it does |
+|---|---|
+| **Quran researcher** | |
+| `search_ayat` | Search ayat and tafsir by meaning and words |
+| `find_phrase` | Find exact wording |
+| `get_ayah` | The passage holding a `sura:aya` |
+| `get_context` | The passages before and after one |
+| `identify_quote` | Recognise a verse quoted without quotation marks ([optional](#the-quran-quote-detector)) |
+| **Hadith researcher** | |
+| `search_hadith` | Search hadith and their explanations |
+| `find_phrase` | Find exact wording |
+| `get_hadith` | Word meanings and benefits of one record |
+| `browse_categories`, `search_category` | Walk HadeethEnc's categories and search inside one |
+| `identify_quote` | Recognise a quoted hadith with [hadith-detector](https://pypi.org/project/hadith-detector/) |
+
+- The quote detectors only decide what to search. Their own texts and book references are never
+  shown, and a quotation that no stored record holds adds nothing.
+- Your `--category` and `--grade` filters are applied in code to every hadith tool.
+- **Order of hadith:** صحيح first, then حسن, then the rest, then ضعيف. Within a group the
+  researcher's order of relevance holds. The group is read from the published grade only to sort;
+  the grade is always shown as published.
+- **Same narration:** when records share the same quoted text, only the best graded one is listed.
+  Records are never merged or changed.
+
+### Limits on the researchers
+
+Enforced in code, and changed in `.env` (see [.env.example](.env.example)):
+
+| Setting | Default | Limits |
+|---|---|---|
+| `SANAD_PLAN_MAX_QUERIES` | 3 | First searches per source, your question included |
+| `SANAD_MAX_TOOL_CALLS` | 4 | Tools each researcher may then run |
+| `SANAD_RESEARCH_TOKEN_BUDGET` | 40000 | Chat tokens for both researchers, split between them |
+
+A researcher at a limit may only submit. One whose reply stays invalid after one retry has failed.
+
+### The Quran quote detector
+
+The Quran researcher's `identify_quote` uses
+[quran-detector](https://pypi.org/project/quran-detector/), which is optional:
+
+```bash
+uv sync --extra quran-detect     # or: pip install "sanad-agentic-rag[quran-detect]"
+```
+
+**License:** quran-detector is MIT, but it depends on `python-Levenshtein`, which is
+GPL-2.0-or-later. If you distribute your software with it, check what that requires of you. Without
+the extra, everything else works and the Quran researcher has no quote tool.
+
+### Settings
+
 Two groups of settings are needed, both in `.env`:
 
 - **Router:** `SANAD_ROUTER_API_KEY`, and `SANAD_ROUTER_BASE_URL` and `SANAD_ROUTER_MODEL`. It is a
@@ -161,13 +225,13 @@ Two groups of settings are needed, both in `.env`:
   cannot write text. The defaults are TypeSafe's own API and `jev-latest`; a provider that serves
   Jev at `POST {base}/systemone` also works. **Jev is required** to ask a free-text question.
 - **Chat:** `SANAD_CHAT_API_KEY`. The default is `gpt-6-luna` on OpenAI. Any OpenAI-compatible Chat
-  Completions API that supports a strict JSON schema works, through `SANAD_CHAT_BASE_URL` and
-  `SANAD_CHAT_MODEL`.
+  Completions API works if it supports a strict JSON schema **and tool calls**, through
+  `SANAD_CHAT_BASE_URL` and `SANAD_CHAT_MODEL`. `ask --probe` checks both.
 
 The router, chat and embedding settings are separate, so each may use a different provider.
 
 ```bash
-uv run sanad-agentic-rag ask --probe                  # one tiny call to the chat model and to the router
+uv run sanad-agentic-rag ask --probe                  # tiny calls to the chat model and to the router
 uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟"
 uv run sanad-agentic-rag ask "الصيام" --source hadith   # takes the same filters as search
 ```
@@ -178,25 +242,29 @@ from sanad_agentic_rag.graph.answerer import answer
 result = answer("كيف يتوضأ المسلم؟")
 result.status  # see below
 result.route, result.route_confidence  # what the router decided, and how sure it was
-result.ayat, result.hadith  # the selected records, most relevant first in each list
+result.ayat, result.hadith  # the selected records; hadith are ordered by grade, then relevance
 result.message  # a fixed Arabic message, or None
+result.plan, result.tool_calls  # what was searched first, and the tools the researchers ran
 ```
 
 | Status | Meaning |
 |---|---|
-| `answered` | The listed records were judged relevant and sufficient. For a general ruling, `message` holds the note |
+| `answered` | At least one researcher found relevant records, and those are listed. For a general ruling, `message` holds the note |
 | `insufficient_evidence` | Not enough in what was found. Nothing is listed |
 | `ruling_requested` | A ruling was asked for. None is given and no texts are listed |
 | `out_of_scope`, `writing_requested`, `distress`, `greeting`, `injection` | The router's other routes, each with its fixed message and no texts |
-| `failed` | The chat model's reply stayed invalid after one retry (unreviewed search results are listed), or the router's reply was not a route (nothing was searched) |
+| `failed` | A researcher failed and no other found an answer; unreviewed search results are listed only if all failed. Or the router's reply was not a route, and nothing was searched |
 
-- **Your question is sent to the router provider, and the texts found for it to the chat provider.**
-  Both may charge.
+- **Your question is sent to the router and chat providers, and the texts found for it to the chat
+  provider.** Searches written by the models are sent to the embedding provider. All may charge.
+- **Slower and dearer than one search:** in a few trial questions an answer took 10 to 25 seconds
+  and 5,000 to 20,000 chat tokens. The first hadith quote check in a process adds about 9 seconds
+  while the detector loads.
 - **LangSmith:** the steps run on LangGraph. If LangSmith tracing is switched on in your environment
   (`LANGSMITH_TRACING`), questions and found texts are sent there too.
 - A reference or an exact phrase is returned directly, without calling any model.
 - **One question at a time.** There are no follow-ups and nothing is stored between questions.
-- **Limits:** the router and the model are judgements and can be wrong. A distress or ruling
+- **Limits:** the router and the models are judgements and can be wrong. A distress or ruling
   message can be missed, and an ordinary question can be refused, in particular a personal
   situation phrased as a question. The `injection` route is a first layer, not full protection:
   a cleverly worded attempt can pass. The status is not a ruling or a guarantee.
@@ -217,7 +285,7 @@ uv run sanad-agentic-rag eval-answers --run   # ask every kept question and writ
   were adjusted once after a first run, so treat the numbers as a smoke test.
 - **Answers:** [eval/answers_report.md](eval/answers_report.md) is a single run on a small set, and
   the prompt was written after seeing the unanswerable questions, so treat it as a smoke test too.
-  It predates the router.
+  It predates the router and the researchers, so it does not describe the current flow.
 - Vectors of the test questions are cached; router and chat calls are paid for on every run.
 
 ## Comparing search setups
@@ -264,12 +332,18 @@ steps through a question node by node. It reads [langgraph.json](langgraph.json)
 3. `just studio` (or `uv run langgraph dev`) starts a local server and opens Studio in your browser.
    Studio is a page on smith.langchain.com that connects to the server on your machine.
 4. Choose the graph `sanad`. Enter the input as `{"query": "ما حكم الربا؟"}` and submit. The nodes
-   light up in turn: `lookup`, `route`, then `retrieve` and `select` for a searched question, and
-   `assemble` last. Click a node to see its input and output. The finished `answer` is in the state.
+   light up in turn: `lookup`, `route`, `planner`, then `quran_researcher` and `hadith_researcher`
+   together, and `assemble` last. Click a node to see its input and output. The finished `answer`
+   is in the state.
 5. You can edit a state and rerun from any node, which is useful for trying a changed prompt.
 
 `just studio` keeps `LANGSMITH_TRACING` off, so questions and found texts are not sent to
 LangSmith: the key is only used to sign in. Your browser does show them.
+
+### The diagram
+
+[docs/flow.gif](docs/flow.gif) is drawn by [docs/diagram.py](docs/diagram.py). After changing the
+flow, run `uv run docs/diagram.py` (it uses an installed Edge, or `--browser chrome`).
 
 ## License
 

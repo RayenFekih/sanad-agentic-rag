@@ -62,6 +62,10 @@ eval-answers *flags:
 studio:
     uv run langgraph dev
 
+# Redraw the README's animated diagram.
+diagram:
+    uv run docs/diagram.py
+
 # Check the router on labelled cases. Estimate first; add --run to send.
 eval-routes *flags:
     {{cli}} eval-routes {{flags}}
