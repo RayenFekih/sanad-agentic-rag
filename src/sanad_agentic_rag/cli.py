@@ -21,8 +21,10 @@ from sanad_agentic_rag.graph.answerer import Answerer, answer
 from sanad_agentic_rag.graph.model import (
     jev_router,
     openai_chat,
+    openai_tool_chat,
     probe,
     probe_router,
+    probe_tools,
     settings_router,
 )
 from sanad_agentic_rag.graph.validate import check_route
@@ -131,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
     asking.add_argument(
         "--probe",
         action="store_true",
-        help="one tiny call to check that the chat model accepts a strict JSON schema",
+        help="tiny calls to check the chat model (strict JSON, tools) and the router",
     )
     _search_arguments(asking)
 
@@ -386,6 +388,9 @@ def run_probe(settings: Settings) -> int:
     chat = openai_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
     probe(chat, settings.chat_model)
     print(f"{settings.chat_model} at {settings.chat_base_url}: the reply fits the strict schema")
+    agent = openai_tool_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
+    probe_tools(agent, settings.chat_model)
+    print(f"{settings.chat_model} at {settings.chat_base_url}: called tools and read a result")
     if not settings.router_api_key:
         raise ValueError("SANAD_ROUTER_API_KEY is not set")
     router = jev_router(settings.router_base_url, settings.router_api_key.get_secret_value())

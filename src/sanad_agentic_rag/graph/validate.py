@@ -1,7 +1,8 @@
 """Code checks on what the model returned. They do not judge whether the choice is a good one."""
 
-from sanad_agentic_rag.graph.model import Selection
-from sanad_agentic_rag.models import AnswerStatus, Route
+from sanad_agentic_rag.graph.model import Plan, Selection
+from sanad_agentic_rag.models import AnswerStatus, Route, SourceType
+from sanad_agentic_rag.normalize import matching_copy
 
 
 def check_route(choice: str) -> Route:
@@ -10,6 +11,29 @@ def check_route(choice: str) -> Route:
         return Route(choice)
     except ValueError:
         raise ValueError(f"the router chose {choice!r}, which is not a route") from None
+
+
+def check_plan(
+    content: str, query: str, sources: list[SourceType], limit: int
+) -> dict[SourceType, list[str]]:
+    """The queries to search for each of `sources`, and no other source.
+
+    Empty and repeated queries are dropped, and at most `limit` are kept. A source left with
+    none, or a reply that is not a plan, searches the question as it was asked.
+    """
+    try:
+        plan = Plan.model_validate_json(content)
+    except ValueError:
+        plan = Plan()
+    checked = {}
+    for source in sources:
+        queries: dict[str, str] = {}
+        for text in getattr(plan, source.value):
+            key = " ".join(matching_copy(text).split())
+            if key:
+                queries.setdefault(key, text.strip())
+        checked[source] = list(queries.values())[:limit] or [query]
+    return checked
 
 
 def check_selection(content: str, labels: list[str]) -> Selection:

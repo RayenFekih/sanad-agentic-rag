@@ -52,6 +52,11 @@ _REFERENCE = re.compile(r"(\d{1,3})\s*:\s*(\d{1,3})")
 _QUOTED = re.compile('«(.+)»|"(.+)"|“(.+)”', re.DOTALL)
 
 
+def is_quoted(query: str) -> bool:
+    """Whether the whole query is wrapped in quotes, asking for those exact words."""
+    return bool(_QUOTED.fullmatch(query.strip()))
+
+
 def _words(text: str) -> str:
     """The words of a text, spaced at both ends, so containment matches whole words only."""
     return f" {' '.join(re.findall(r'\w+', matching_copy(text)))} "

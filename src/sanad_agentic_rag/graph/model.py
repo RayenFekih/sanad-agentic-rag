@@ -1,5 +1,6 @@
 """The chat call and the shape of what comes back. Any OpenAI-compatible Chat Completions API."""
 
+import json
 from collections.abc import Callable
 
 import httpx
@@ -19,6 +20,63 @@ class Reply(Record):
 
 Chat = Callable[[str, list[dict], dict], Reply]
 """Model, messages and `response_format`, to a reply."""
+
+
+class ToolCall(Record):
+    id: str
+    name: str
+    arguments: str
+    """As the model wrote them: JSON that still has to be checked."""
+
+
+class Turn(Record):
+    """One turn of an agent: the tools it wants run. Any prose it wrote is dropped."""
+
+    calls: list[ToolCall] = []
+    """Empty when the model refused, was cut off or only wrote text."""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+ToolChat = Callable[[str, list[dict], list[dict]], Turn]
+"""Model, messages and tools, to a turn. The model has to call a tool."""
+
+
+def tool(name: str, description: str, properties: dict) -> dict:
+    """A strict function tool. Every property is required."""
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": list(properties),
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def assistant_message(turn: Turn) -> dict:
+    """The turn as it goes back into the conversation, before the tools' results."""
+    return {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.arguments},
+            }
+            for call in turn.calls
+        ],
+    }
+
+
+def tool_message(call: ToolCall, content: str) -> dict:
+    return {"role": "tool", "tool_call_id": call.id, "content": content}
 
 
 class Selection(Record):
@@ -49,6 +107,31 @@ def selection_format(labels: list[str]) -> dict:
     }
 
 
+class Plan(Record):
+    """Search queries per source. They are searched, never shown."""
+
+    quran: list[str] = []
+    hadith: list[str] = []
+
+
+def plan_format() -> dict:
+    """A strict JSON schema. How many queries are kept is decided in code."""
+    queries = {"type": "array", "items": {"type": "string"}}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "plan",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"quran": queries, "hadith": queries},
+                "required": ["quran", "hadith"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def openai_chat(base_url: str, api_key: str) -> Chat:
     client = OpenAI(base_url=base_url, api_key=api_key)
 
@@ -61,6 +144,31 @@ def openai_chat(base_url: str, api_key: str) -> Chat:
         complete = choice.finish_reason == "stop"
         return Reply(
             content=(choice.message.content or "") if complete else "",
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+        )
+
+    return chat
+
+
+def openai_tool_chat(base_url: str, api_key: str) -> ToolChat:
+    client = OpenAI(base_url=base_url, api_key=api_key)
+
+    def chat(model: str, messages: list[dict], tools: list[dict]) -> Turn:
+        response = client.chat.completions.create(
+            model=model, messages=messages, tools=tools, tool_choice="required"
+        )
+        choice = response.choices[0]
+        usage = response.usage
+        # A cut-off call has half its arguments, so nothing of it is used.
+        complete = choice.finish_reason not in ("length", "content_filter")
+        calls = (choice.message.tool_calls or []) if complete else []
+        return Turn(
+            calls=[
+                ToolCall(id=c.id, name=c.function.name, arguments=c.function.arguments)
+                for c in calls
+                if c.type == "function"
+            ],
             prompt_tokens=usage.prompt_tokens if usage else 0,
             completion_tokens=usage.completion_tokens if usage else 0,
         )
@@ -141,6 +249,25 @@ def probe(chat: Chat, model: str) -> None:
     messages = [{"role": "user", "content": prompts.PROBE}]
     reply = chat(model, messages, selection_format(["A1"]))
     Selection.model_validate_json(reply.content)
+
+
+def probe_tools(chat: ToolChat, model: str) -> None:
+    """A tiny round trip: call a tool, read its result, submit it. Raises if a step fails."""
+    tools = [
+        tool("get_word", prompts.TOOL_PROBE_GET, {}),
+        tool("submit", prompts.TOOL_PROBE_SUBMIT, {"word": {"type": "string"}}),
+    ]
+    messages = [{"role": "user", "content": prompts.TOOL_PROBE}]
+    first = chat(model, messages, tools)
+    if not first.calls or first.calls[0].name != "get_word":
+        raise ValueError("the model did not call the tool it was asked to call")
+    messages.append(assistant_message(first))
+    messages += [tool_message(call, prompts.TOOL_PROBE_WORD) for call in first.calls]
+    second = chat(model, messages, tools)
+    if not second.calls or second.calls[0].name != "submit":
+        raise ValueError("the model did not submit after reading the tool's result")
+    if json.loads(second.calls[0].arguments).get("word") != prompts.TOOL_PROBE_WORD:
+        raise ValueError("the model did not pass on the tool's result")
 
 
 def probe_router(router: Router, model: str) -> Verdict:

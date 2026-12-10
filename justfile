@@ -44,7 +44,7 @@ index:
 reindex:
     {{cli}} index --load
 
-# One tiny call each to the chat model and the router.
+# Tiny calls to the chat model (JSON and tools) and the router.
 probe:
     {{cli}} ask --probe
 
