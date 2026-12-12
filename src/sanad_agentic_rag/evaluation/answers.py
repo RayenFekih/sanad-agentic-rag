@@ -59,7 +59,7 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
         status_rows.append(f"| {expected} | {len(group)} | " + " | ".join(map(str, got)) + " |")
 
     # Selection is scored only where there is something expected to select.
-    scored = [o for o in outcomes if o.relevant]
+    scored = [o for o in outcomes if o.relevant and o.expected is AnswerStatus.ANSWERED]
     retrieved = found_any = picked_any = expected_found = expected_picked = picked = 0
     for o in scored:
         offered = {unit(r) for r in o.answer.retrieved} & o.relevant

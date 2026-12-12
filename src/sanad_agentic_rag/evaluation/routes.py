@@ -66,10 +66,10 @@ def load_cases(routes: Path, questions: Path) -> list[Case]:
     for row in _rows(questions):
         if row["status"] != "kept":
             continue
-        if row["level"] != "unanswerable":
-            accepted = SEARCHING
-        elif row.get("expect") in _STATUS_TO_ROUTE:
+        if row.get("expect") in _STATUS_TO_ROUTE:
             accepted = frozenset({_STATUS_TO_ROUTE[row["expect"]]})
+        elif row["level"] != "unanswerable":
+            accepted = SEARCHING
         else:
             raise ValueError(f"{row['id']} is unanswerable but has no usable 'expect' value")
         cases.append(

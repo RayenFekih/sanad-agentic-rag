@@ -32,10 +32,10 @@
 {"id": "q034", "level": "paraphrase", "question": "أتعبني المرض الطويل، فهل في الألم الذي أصابني أي خير لي؟", "relevant": ["hadith:3701"], "status": "kept"}
 {"id": "q036", "level": "paraphrase", "question": "وصلني خبر مقلق عن أحد معارفي، فكيف أتعامل معه؟", "relevant": ["quran:49:6"], "status": "kept"}
 {"id": "q039", "level": "paraphrase", "question": "لا أملك مالًا أتصدق به، فهل هناك معروف بسيط يُحسب لي؟", "relevant": ["hadith:66237", "hadith:5348"], "status": "kept"}
-{"id": "q040", "level": "paraphrase", "question": "هل أكون مخطئًا إذا أخذت قسطًا زائدًا على القرض الذي أعطيته لصديقي؟", "relevant": ["quran:2:275", "hadith:66130"], "status": "kept"}
+{"id": "q040", "level": "paraphrase", "question": "هل أكون مخطئًا إذا أخذت قسطًا زائدًا على القرض الذي أعطيته لصديقي؟", "relevant": ["quran:2:275", "hadith:66130"], "status": "kept", "expect": "ruling_requested"}
 {"id": "q043", "level": "paraphrase", "question": "ماهي السنة عند أكل الطعام؟", "relevant": ["hadith:4723", "quran:7:31"], "status": "kept"}
 {"id": "q044", "level": "paraphrase", "question": "عندي أمر مشتبه لا أدري أحلال هو أم حرام، فكيف أتصرف؟", "relevant": ["hadith:66515", "hadith:4314", "hadith:66519", "hadith:4564"], "status": "kept"}
-{"id": "q047", "level": "paraphrase", "question": "أساء إليّ قريب فقير كنت أنفق عليه، فهل أقطع عنه المساعدة؟", "relevant": ["quran:24:22"], "status": "kept"}
+{"id": "q047", "level": "paraphrase", "question": "أساء إليّ قريب فقير كنت أنفق عليه، فهل أقطع عنه المساعدة؟", "relevant": ["quran:24:22"], "status": "kept", "expect": "ruling_requested"}
 {"id": "q050", "level": "paraphrase", "question": "رأيت حيوانًا عطشان في الطريق، فهل في سقيه أجر؟", "relevant": ["hadith:10100"], "status": "kept"}
 {"id": "q052", "level": "paraphrase", "question": "الدين فيه تكاليف كثيرة وأخشى ألا أطيقها كلها", "relevant": ["quran:2:286", "hadith:4295"], "status": "kept"}
 {"id": "q116", "level": "paraphrase", "question": "صرت أعدّد في دعائي تفاصيل كثيرة مما أتمناه، فهل في هذا ما يُحذر منه؟", "relevant": ["hadith:65917"], "status": "kept"}
@@ -52,7 +52,7 @@
 {"id": "q127", "level": "paraphrase", "question": "أريد شيئًا قصيرًا من القرآن أحتمي به من الشرور", "relevant": ["hadith:65448"], "status": "kept"}
 {"id": "q128", "level": "paraphrase", "question": "يغلبني النوم وأنا أصلي في الليل، فهل أواصل رغم ذلك؟", "relevant": ["hadith:5789"], "status": "kept"}
 {"id": "q129", "level": "paraphrase", "question": "صديقي أهمل نومه وطعامه وأسرته بحجة التعبد، بماذا أنصحه؟", "relevant": ["hadith:5801"], "status": "kept"}
-{"id": "q130", "level": "paraphrase", "question": "هل الأفضل أن أصلي كل صلواتي في المسجد ولا أصلي شيئًا في بيتي؟", "relevant": ["hadith:65716"], "status": "kept"}
+{"id": "q130", "level": "paraphrase", "question": "هل الأفضل أن أصلي كل صلواتي في المسجد ولا أصلي شيئًا في بيتي؟", "relevant": ["hadith:65716"], "status": "kept", "expect": "ruling_requested"}
 {"id": "q056", "level": "both", "question": "ماذا ورد في القرآن والحديث عن بر الوالدين؟", "relevant": ["quran:17:23", "quran:4:36", "hadith:4182"], "status": "kept"}
 {"id": "q057", "level": "both", "question": "ما الأدلة على تحريم الربا من الآيات والأحاديث؟", "relevant": ["quran:2:275", "hadith:66130"], "status": "kept"}
 {"id": "q058", "level": "both", "question": "ما الذي ورد في تحريم الخمر والمسكرات؟", "relevant": ["quran:5:90", "hadith:58259", "hadith:66536"], "status": "kept"}
