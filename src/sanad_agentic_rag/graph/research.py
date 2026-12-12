@@ -4,6 +4,8 @@ The plan holds search queries only. A researcher searches with its tools and end
 a status and labels. Neither writes an answer. The limits are enforced here, not by the prompts.
 """
 
+from collections.abc import Iterable
+
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.grades import prefer_authentic
@@ -50,6 +52,8 @@ class Findings(Record):
 
     source: SourceType
     status: AnswerStatus
+    round: int = 0
+    """0 for the first research of a question, then the reviewer's rounds."""
     selected: list[Result] = []
     retrieved: list[Result] = []
     tool_calls: list[ToolUse] = []
@@ -57,6 +61,57 @@ class Findings(Record):
     retries: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+
+
+_STATUS_ORDER = (
+    AnswerStatus.ANSWERED,
+    AnswerStatus.RULING,
+    AnswerStatus.INSUFFICIENT,
+    AnswerStatus.FAILED,
+)
+"""Which status stands for a source that was researched more than once."""
+
+
+def _unique(results: Iterable[Result]) -> list[Result]:
+    """The results without repeats, in order. Records hold lists, so they cannot be hashed."""
+    kept: list[Result] = []
+    for result in results:
+        if result not in kept:
+            kept.append(result)
+    return kept
+
+
+def combine(findings: list[Findings]) -> list[Findings]:
+    """One `Findings` per source, from every round.
+
+    Nothing a later round brings replaces what an earlier one found: records are added without
+    repeats, and the status is the first of answered, ruling, insufficient, failed that any round
+    reached. The hadith selection is grouped by grade again, so a better graded narration that a
+    follow-up found stands in for a weaker one.
+    """
+    combined = []
+    for source in SourceType:
+        parts = sorted((f for f in findings if f.source is source), key=lambda f: f.round)
+        if not parts:
+            continue
+        selected = _unique(r for f in parts for r in f.selected)
+        retrieved = _unique(r for f in parts for r in f.retrieved)
+        if source is SourceType.HADITH:
+            selected = prefer_authentic(selected, retrieved)
+        combined.append(
+            Findings(
+                source=source,
+                status=min((f.status for f in parts), key=_STATUS_ORDER.index),
+                selected=selected,
+                retrieved=retrieved,
+                tool_calls=[use for f in parts for use in f.tool_calls],
+                turns=sum(f.turns for f in parts),
+                retries=sum(f.retries for f in parts),
+                prompt_tokens=sum(f.prompt_tokens for f in parts),
+                completion_tokens=sum(f.completion_tokens for f in parts),
+            )
+        )
+    return combined
 
 
 def research(
@@ -68,14 +123,19 @@ def research(
     queries: list[str],
     filters: dict,
     token_budget: int,
+    reason: str = "",
+    round: int = 0,
 ) -> Findings:
     """Search the planned queries, then let the model use its tools until it submits.
 
     After `max_tool_calls` tools, or once the token budget is used, only `submit` is offered.
+    A follow-up of the reviewer comes with its `reason`, which the model is told.
     """
     box = Toolbox(searcher, source, filters)
     system = prompts.QURAN_SYSTEM if source is SourceType.QURAN else prompts.HADITH_SYSTEM
     user = prompts.RESEARCH_USER.format(question=query.strip(), evidence=box.seed(queries))
+    if reason:
+        user += "\n" + prompts.FOLLOWUP_REASON.format(reason=reason)
     messages = [
         {"role": "system", "content": system + prompts.RESEARCH_RULES},
         {"role": "user", "content": user},
@@ -91,6 +151,7 @@ def research(
         return Findings(
             source=source,
             status=status,
+            round=round,
             selected=selected,
             retrieved=retrieved,
             tool_calls=used,

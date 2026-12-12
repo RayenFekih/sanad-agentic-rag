@@ -9,7 +9,7 @@ from openai import APIConnectionError
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.model import Reply
-from sanad_agentic_rag.graph.research import Findings
+from sanad_agentic_rag.graph.research import Findings, combine
 from sanad_agentic_rag.graph.review import review, worth_reviewing
 from sanad_agentic_rag.graph.validate import check_review
 from sanad_agentic_rag.models import (
@@ -226,3 +226,34 @@ def test_an_api_error_fails_the_review_without_raising():
 def test_no_model_is_called_when_there_is_nothing_to_review():
     ruled = found(SourceType.QURAN, AnswerStatus.RULING, [])
     assert run(findings=[ruled, HADITH])[0] is None
+
+
+# combine
+
+
+def test_rounds_of_one_source_become_one_without_repeats():
+    first = found(SourceType.HADITH, AnswerStatus.INSUFFICIENT, [], [hadith(1), hadith(2)])
+    later = found(SourceType.HADITH, AnswerStatus.ANSWERED, [hadith(2)], [hadith(2), hadith(3)])
+    later = later.model_copy(update={"round": 1})
+    [one] = combine([later, first, QURAN])[1:]
+    assert one.status is AnswerStatus.ANSWERED
+    assert [r.id for r in one.selected] == [2]
+    assert [r.id for r in one.retrieved] == [1, 2, 3]
+
+
+def test_the_sources_come_in_a_fixed_order_and_a_failed_round_changes_nothing():
+    failed = found(SourceType.QURAN, AnswerStatus.FAILED, []).model_copy(update={"round": 1})
+    both = combine([HADITH, failed, QURAN])
+    assert [f.source for f in both] == [SourceType.QURAN, SourceType.HADITH]
+    assert both[0].status is AnswerStatus.ANSWERED and both[0].selected == QURAN.selected
+
+
+def test_a_better_graded_narration_from_a_follow_up_stands_for_a_weaker_one():
+    weak = HadithResult(id=1, title="ع", text="ذهب الولد إلى المدرسة", grade="حسن", source=SOURCE)
+    strong = weak.model_copy(update={"id": 2, "grade": "صحيح"})
+    first = found(SourceType.HADITH, AnswerStatus.ANSWERED, [weak])
+    later = found(SourceType.HADITH, AnswerStatus.ANSWERED, [strong]).model_copy(
+        update={"round": 1}
+    )
+    [one] = combine([first, later])
+    assert one.selected == [strong]

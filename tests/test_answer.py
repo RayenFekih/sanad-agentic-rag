@@ -97,15 +97,22 @@ def ask(
     query: str = " q ",
     sources=None,
     settings: dict | None = None,
+    reviews: list[str] | None = None,
     **filters,
 ):
+    """The reviewer is off unless `reviews`, the replies it gets in turn, are given."""
     agent = FakeAgent(
         quran if quran is not None else [[submit("answered", "A1")]],
         hadith if hadith is not None else [[submit("answered", "H1")]],
     )
     planned: list[list[dict]] = []
+    agent.reviewed = []
 
     def chat(model, messages, response_format):
+        if response_format["json_schema"]["name"] == "review":
+            agent.reviewed.append(messages)
+            content = reviews[len(agent.reviewed) - 1]
+            return Reply(content=content, prompt_tokens=4, completion_tokens=1)
         planned.append(messages)
         return Reply(content="{}", prompt_tokens=5, completion_tokens=1)
 
@@ -113,7 +120,9 @@ def ask(
         return Verdict(choice=route, probabilities={route: 0.9}, confidence=0.8, input_tokens=7)
 
     searcher = searcher or FakeSearcher()
-    config = Settings(_env_file=None, **(settings or {}))
+    config = Settings(
+        _env_file=None, **({"review_enabled": reviews is not None} | (settings or {}))
+    )
     with Answerer(config, searcher=searcher, router=router, chat=chat, agent=agent) as answerer:
         found = answerer.answer(query, sources, **filters)
     return found, agent, searcher, planned
@@ -313,3 +322,91 @@ def test_texts_for_studio_are_the_selected_records_as_stored():
     assert texts[0]["ayat"] == [{"ref": "2:1", "text": " نص العرض "}]
     assert texts[1]["text"] == HADITH.text and texts[1]["grade"] is None
     assert texts[1]["source"] == "a (version 1)"
+
+
+def want(source="hadith", query="المزيد", reason="يوضح المعنى") -> dict:
+    return {"source": source, "query": query, "reason": reason}
+
+
+def verdict(*followups: dict) -> str:
+    return json.dumps({"enough": not followups, "followups": list(followups)}, ensure_ascii=False)
+
+
+def test_a_reviewer_that_finds_enough_adds_nothing_but_its_own_tokens():
+    found, agent, *_ = ask(reviews=[verdict()])
+    assert (found.ayat, found.hadith) == ([AYAH], [HADITH])
+    assert found.review.enough and not found.review.failed
+    assert (found.review.followups, found.review.rounds, found.review.tokens) == ([], 0, 5)
+    assert (found.prompt_tokens, found.completion_tokens) == (29, 6)
+    assert found.followup_retrieved == []
+    assert len(agent.reviewed) == 1
+
+
+def test_a_follow_up_goes_to_that_researcher_and_its_records_are_added():
+    found, agent, searcher, _ = ask(
+        hadith=[[submit("answered", "H1")], [submit("answered", "H1")]],
+        reviews=[verdict(want())],
+    )
+    assert (found.ayat, found.hadith) == ([AYAH], [HADITH, SECOND])
+    assert [(f.source, f.query) for f in found.review.followups] == [("hadith", "المزيد")]
+    assert (found.review.rounds, found.review.enough) == (1, False)
+    assert found.followup_retrieved == [SECOND]
+    assert ("المزيد", ("hadith",), searcher.searched[-1][2]) in searcher.searched
+    # The follow-up researcher is told why, and the reviewer is not asked again.
+    assert (
+        prompts.FOLLOWUP_REASON.format(reason="يوضح المعنى") in agent.sent["H"][1][0][1]["content"]
+    )
+    assert len(agent.reviewed) == 1
+    assert found.turns == 3
+
+
+def test_a_follow_up_that_finds_nothing_never_replaces_what_was_found():
+    found, *_ = ask(
+        hadith=[[submit("answered", "H1")], [submit("insufficient_evidence")]],
+        reviews=[verdict(want())],
+    )
+    assert (found.status, found.hadith) == ("answered", [HADITH])
+    assert found.review.followups
+
+
+def test_a_source_that_found_nothing_can_be_answered_by_a_follow_up():
+    found, *_ = ask(
+        hadith=[[submit("insufficient_evidence")], [submit("answered", "H1")]],
+        reviews=[verdict(want())],
+    )
+    assert (found.status, found.hadith) == ("answered", [SECOND])
+
+
+def test_a_follow_up_for_a_source_the_caller_excluded_is_not_run():
+    found, agent, *_ = ask(sources=[SourceType.QURAN], reviews=[verdict(want("hadith"))])
+    assert (found.review.followups, found.review.enough) == ([], True)
+    assert agent.sent["H"] == []
+
+
+def test_the_reviewer_is_not_called_after_a_ruling_or_when_it_is_turned_off():
+    found, agent, *_ = ask(quran=[[submit("ruling_requested")]], reviews=[])
+    assert (found.status, found.review, agent.reviewed) == ("ruling_requested", None, [])
+    found, agent, *_ = ask(reviews=[verdict()], settings={"review_enabled": False})
+    assert (found.review, agent.reviewed) == (None, [])
+    found, agent, *_ = ask(reviews=[verdict()], settings={"review_max_rounds": 0})
+    assert (found.review, agent.reviewed) == (None, [])
+
+
+def test_a_reviewer_that_fails_leaves_the_first_round_standing():
+    found, *_ = ask(reviews=["oops", "oops"])
+    assert (found.status, found.ayat, found.hadith) == ("answered", [AYAH], [HADITH])
+    assert (found.review.failed, found.review.enough, found.review.followups) == (True, False, [])
+    assert found.review.tokens == 10
+
+
+def test_each_round_is_reviewed_again_until_the_limit():
+    found, agent, *_ = ask(
+        hadith=[[submit("answered", "H1")]] + [[submit("insufficient_evidence")]] * 2,
+        reviews=[verdict(want(query="أ")), verdict(want(query="ب"))],
+        settings={"review_max_rounds": 2},
+    )
+    assert [f.query for f in found.review.followups] == ["أ", "ب"]
+    assert found.review.rounds == 2
+    assert len(agent.reviewed) == 2
+    # The second review is told what was searched, so it does not repeat it.
+    assert "hadith: q | أ" in agent.reviewed[1][1]["content"].replace("q |", "q |")

@@ -30,7 +30,14 @@ from sanad_agentic_rag.graph.model import (
 from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.ingest import hadeethenc, quranenc, tanzil
 from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
-from sanad_agentic_rag.models import Answer, Dataset, SearchResults, SourceStamp, SourceType
+from sanad_agentic_rag.models import (
+    Answer,
+    Dataset,
+    SearchResults,
+    SourceStamp,
+    SourceType,
+)
+from sanad_agentic_rag.models import Review as AnswerReview
 from sanad_agentic_rag.normalize import embedding_copy
 from sanad_agentic_rag.search.documents import (
     Document,
@@ -249,6 +256,11 @@ def run_eval_answers(args: argparse.Namespace) -> int:
             turns = sources * (settings.max_tool_calls + 1)
             print(f"{len(questions)} questions to {settings.chat_model}")
             print(f"  chat calls per question: 1 planner, {sources} to {turns} researcher turns")
+            if settings.review_enabled and settings.review_max_rounds:
+                print(
+                    f"  plus 1 review, and up to {settings.review_max_rounds} round(s) of "
+                    f"{settings.review_max_followups} follow-up researcher(s) when it asks"
+                )
             print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
             tokens = per_question * len(questions)
             print(f"  prompt tokens of the first turns, roughly: {tokens:,.0f}")
@@ -419,6 +431,16 @@ def run_probe(settings: Settings) -> int:
     return 0
 
 
+def _review_line(review: AnswerReview) -> str:
+    if review.failed:
+        return "review: failed, the first round stands"
+    if review.followups:
+        return (
+            f"review: asked for {len(review.followups)} more search(es) in {review.rounds} round(s)"
+        )
+    return "review: nothing more to ask for"
+
+
 def show(found: SearchResults | Answer) -> None:
     # Windows consoles may not default to UTF-8.
     if hasattr(sys.stdout, "reconfigure"):
@@ -431,6 +453,10 @@ def show(found: SearchResults | Answer) -> None:
             print(f"searched {source}: {' | '.join(queries)}")
         for use in found.tool_calls:
             print(f"tool ({use.source}): {use.name} {use.arguments}")
+        if found.review:
+            print(_review_line(found.review))
+        for followup in found.review.followups if found.review else []:
+            print(f"follow-up ({followup.source}): {followup.query} | {followup.reason}")
         if found.message:
             print(found.message)
     if found.exact_match is False:

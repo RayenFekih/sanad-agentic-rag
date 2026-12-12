@@ -3,8 +3,9 @@
 `build.py` wires these together. Nodes get their searcher and models from the run's `Context`, so
 nothing here is global. The router decides what a message is before anything is searched; the
 planner then writes search queries, and one researcher per source returns labels and a status.
-Every text in an `Answer` comes from the store or is a fixed message. Reference and phrase
-lookups are answered without any model.
+The reviewer reads both and may send researchers back for one more search each. Every text in an
+`Answer` comes from the store or is a fixed message. Reference and phrase lookups are answered
+without any model.
 """
 
 import operator
@@ -25,13 +26,16 @@ from sanad_agentic_rag.graph.model import (
     settings_router,
     settings_tool_chat,
 )
-from sanad_agentic_rag.graph.research import Findings, make_plan, research
+from sanad_agentic_rag.graph.research import Findings, combine, make_plan, research
+from sanad_agentic_rag.graph.review import review
 from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.models import (
     Answer,
     AnswerStatus,
+    FollowUp,
     HadithResult,
     QuranResult,
+    Review,
     Route,
     SearchMode,
     SearchResults,
@@ -105,7 +109,18 @@ class State(TypedDict, total=False):
     planner_prompt_tokens: int
     planner_completion_tokens: int
     findings: Annotated[list[Findings], operator.add]
-    """One per researcher. They run in parallel, so their results are added up."""
+    """One per research run, over all rounds. They run in parallel, so they are added up."""
+    round: int
+    """Rounds of follow-ups sent so far."""
+    pending: list[FollowUp]
+    """The follow-ups of the round about to start. Empty when the reviewer is done."""
+    followups: Annotated[list[FollowUp], operator.add]
+    """Every follow-up sent, over all rounds."""
+    reviewed: bool
+    review_enough: bool
+    review_failed: bool
+    review_prompt_tokens: int
+    review_completion_tokens: int
     answer: Answer
     texts: list[dict]
     """The selected records as plain dicts, for reading a run in LangGraph Studio."""
@@ -119,6 +134,8 @@ class Task(TypedDict):
     source: SourceType
     queries: list[str]
     token_budget: int
+    reason: str
+    round: int
 
 
 def lookup(state: State, runtime: Runtime[Context]) -> State:
@@ -198,6 +215,8 @@ def after_plan(state: State, runtime: Runtime[Context]) -> list[Send]:
                 source=source,
                 queries=queries,
                 token_budget=budget,
+                reason="",
+                round=0,
             ),
         )
         for source, queries in state["plan"].items()
@@ -208,6 +227,65 @@ def researcher(task: Task, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
     found = research(context.agent, context.searcher, context.settings, **task)
     return {"findings": [found]}
+
+
+def reviewer(state: State, runtime: Runtime[Context]) -> State:
+    """Ask for more searching, if the reviewer wants it and the rounds allow."""
+    context = _context(runtime)
+    settings = context.settings
+    rounds = state.get("round", 0)
+    if not settings.review_enabled or rounds >= settings.review_max_rounds:
+        return {"pending": []}
+    allowed = [SourceType(s) for s in state.get("filters", {}).get("sources") or SourceType]
+    tried = {source: list(queries) for source, queries in state["plan"].items()}
+    for followup in state.get("followups", []):
+        tried.setdefault(followup.source, []).append(followup.query)
+    reviewed = review(
+        context.chat,
+        context.searcher,
+        settings,
+        state["query"],
+        combine(state["findings"]),
+        tried,
+        allowed,
+    )
+    if reviewed is None:
+        return {"pending": []}
+    return {
+        "pending": reviewed.followups,
+        "followups": reviewed.followups,
+        "round": rounds + bool(reviewed.followups),
+        "reviewed": True,
+        "review_enough": not reviewed.failed and not reviewed.followups,
+        "review_failed": reviewed.failed,
+        "review_prompt_tokens": state.get("review_prompt_tokens", 0) + reviewed.prompt_tokens,
+        "review_completion_tokens": (
+            state.get("review_completion_tokens", 0) + reviewed.completion_tokens
+        ),
+    }
+
+
+def after_review(state: State, runtime: Runtime[Context]) -> list[Send] | str:
+    """One researcher run for each follow-up, in parallel, or the end of the research."""
+    pending = state.get("pending")
+    if not pending:
+        return "assemble"
+    budget = _context(runtime).settings.review_token_budget // len(pending)
+    return [
+        Send(
+            f"{followup.source}_researcher",
+            Task(
+                query=state["query"],
+                filters=state.get("filters", {}),
+                source=followup.source,
+                queries=[followup.query],
+                token_budget=budget,
+                reason=followup.reason,
+                round=state["round"],
+            ),
+        )
+        for followup in pending
+    ]
 
 
 def _merge(findings: list[Findings]) -> tuple[AnswerStatus, str | None]:
@@ -226,7 +304,8 @@ def _merge(findings: list[Findings]) -> tuple[AnswerStatus, str | None]:
 
 def assemble(state: State, runtime: Runtime[Context]) -> State:
     found, route = state.get("found"), state.get("route")
-    findings = sorted(state.get("findings", []), key=lambda f: list(SourceType).index(f.source))
+    runs = state.get("findings", [])
+    findings = combine(runs)
     results: list[QuranResult | HadithResult] = []
     retrieved: list[QuranResult | HadithResult] = []
     mode = exact_match = message = None
@@ -260,6 +339,23 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
     ayat = [r for r in results if isinstance(r, QuranResult)]
     hadith = [r for r in results if isinstance(r, HadithResult)]
     planned = state.get("planner_prompt_tokens", 0), state.get("planner_completion_tokens", 0)
+    reviewing = (
+        state.get("review_prompt_tokens", 0),
+        state.get("review_completion_tokens", 0),
+    )
+    first = [r for f in runs if not f.round for r in f.retrieved]
+    later: list[QuranResult | HadithResult] = []
+    for run in runs:
+        later += [r for r in run.retrieved if run.round and r not in first and r not in later]
+    review_record = None
+    if state.get("reviewed"):
+        review_record = Review(
+            enough=state.get("review_enough", False),
+            followups=state.get("followups", []),
+            rounds=state.get("round", 0),
+            failed=state.get("review_failed", False),
+            tokens=sum(reviewing),
+        )
     return {
         "answer": Answer(
             query=state["query"].strip(),
@@ -277,9 +373,13 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
             tool_calls=[use for f in findings for use in f.tool_calls],
             turns=sum(f.turns for f in findings),
             retries=sum(f.retries for f in findings),
-            prompt_tokens=planned[0] + sum(f.prompt_tokens for f in findings),
-            completion_tokens=planned[1] + sum(f.completion_tokens for f in findings),
+            prompt_tokens=planned[0] + reviewing[0] + sum(f.prompt_tokens for f in findings),
+            completion_tokens=planned[1]
+            + reviewing[1]
+            + sum(f.completion_tokens for f in findings),
             planner_tokens=sum(planned),
+            review=review_record,
+            followup_retrieved=later if retrieved else [],
             router_tokens=state.get("router_tokens", 0),
         ),
         "texts": [_plain(result) for result in (*ayat, *hadith)],
