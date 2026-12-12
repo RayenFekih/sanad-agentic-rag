@@ -8,7 +8,7 @@ from openai import OpenAI
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
-from sanad_agentic_rag.models import Record
+from sanad_agentic_rag.models import FollowUp, Record, SourceType
 
 
 class Reply(Record):
@@ -103,6 +103,43 @@ def plan_format() -> dict:
                 "type": "object",
                 "properties": {"quran": queries, "hadith": queries},
                 "required": ["quran", "hadith"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+class ReviewReply(Record):
+    """What the reviewer returns: enough, or the searches it wants. Code checks them."""
+
+    enough: bool
+    followups: list[FollowUp]
+
+
+def review_format() -> dict:
+    """A strict JSON schema. How many follow-ups are kept is decided in code."""
+    followup = {
+        "type": "object",
+        "properties": {
+            "source": {"type": "string", "enum": [source.value for source in SourceType]},
+            "query": {"type": "string"},
+            "reason": {"type": "string"},
+        },
+        "required": ["source", "query", "reason"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "review",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "enough": {"type": "boolean"},
+                    "followups": {"type": "array", "items": followup},
+                },
+                "required": ["enough", "followups"],
                 "additionalProperties": False,
             },
         },

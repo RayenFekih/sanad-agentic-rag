@@ -1,7 +1,7 @@
 """Code checks on what the model returned. They do not judge whether the choice is a good one."""
 
-from sanad_agentic_rag.graph.model import Plan, Selection
-from sanad_agentic_rag.models import AnswerStatus, Route, SourceType
+from sanad_agentic_rag.graph.model import Plan, ReviewReply, Selection
+from sanad_agentic_rag.models import AnswerStatus, FollowUp, Route, SourceType
 from sanad_agentic_rag.normalize import matching_copy
 
 
@@ -34,6 +34,41 @@ def check_plan(
                 queries.setdefault(key, text.strip())
         checked[source] = list(queries.values())[:limit] or [query]
     return checked
+
+
+def check_review(
+    content: str,
+    allowed: list[SourceType],
+    tried: dict[SourceType, list[str]],
+    limit: int,
+) -> list[FollowUp]:
+    """The follow-ups to run, which may be none. Raises `ValueError` if the reply is not a review.
+
+    A follow-up is kept only for an allowed source, with a query and a reason, and only if that
+    source has not searched it already. The first `limit` are kept. `enough` means none.
+    """
+    review = ReviewReply.model_validate_json(content)
+    if review.enough:
+        return []
+    seen = {
+        source: {" ".join(matching_copy(q).split()) for q in queries}
+        for source, queries in tried.items()
+    }
+    kept = []
+    for followup in review.followups:
+        key = " ".join(matching_copy(followup.query).split())
+        searched = seen.setdefault(followup.source, set())
+        if followup.source not in allowed or not key or not followup.reason.strip():
+            continue
+        if key in searched:
+            continue
+        searched.add(key)
+        kept.append(
+            FollowUp(
+                source=followup.source, query=followup.query.strip(), reason=followup.reason.strip()
+            )
+        )
+    return kept[:limit]
 
 
 def check_selection(content: str, labels: list[str]) -> Selection:

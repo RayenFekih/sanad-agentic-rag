@@ -45,6 +45,17 @@ class Settings(BaseSettings):
     research_token_budget: int = Field(default=40_000, ge=1)
     """Chat tokens for the researchers of one question, split between them. A researcher that
     has used its share may only submit."""
+    review_enabled: bool = True
+    """Whether a reviewer reads both sources' selections and may ask for more searching."""
+    review_model: str | None = None
+    """The reviewer's chat model, at `chat_base_url`. Unset: `chat_model`. A stronger reasoning
+    model can go here without changing the researchers."""
+    review_max_rounds: int = Field(default=1, ge=0)
+    """Times the reviewer may send researchers back for more. 0 turns the reviewer off."""
+    review_max_followups: int = Field(default=2, ge=1)
+    """Searches the reviewer may ask for in one round, across both sources."""
+    review_token_budget: int = Field(default=20_000, ge=1)
+    """Chat tokens for the follow-up researchers of one question, split between them."""
     router_base_url: str = "https://api.typesafe.ai/v1"
     """A TypeSafe System One API (Jev), at TypeSafe or a provider that serves it. Questions are
     sent to it."""

@@ -208,6 +208,26 @@ class ToolUse(Record):
     arguments: str
 
 
+class FollowUp(Record):
+    """One more search the reviewer asked for. Search input, never part of the answer."""
+
+    source: SourceType
+    query: str
+    reason: str
+
+
+class Review(Record):
+    """What the reviewer decided. None on an `Answer` when it did not run."""
+
+    enough: bool
+    followups: list[FollowUp] = []
+    """Every follow-up sent to a researcher, over all rounds."""
+    rounds: int = 0
+    failed: bool = False
+    """The reviewer could not be used; the first round's results stand."""
+    tokens: int = 0
+
+
 class Answer(Record):
     """Selected evidence with stored text. No sentence in it is written by a model."""
 
@@ -241,5 +261,8 @@ class Answer(Record):
     completion_tokens: int = 0
     """Both include the planner and every researcher."""
     planner_tokens: int = 0
+    review: Review | None = None
+    followup_retrieved: list[QuranResult | HadithResult] = []
+    """What only a follow-up search found, selected or not."""
     router_tokens: int = 0
     """Input tokens sent to the router."""

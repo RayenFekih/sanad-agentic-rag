@@ -402,6 +402,9 @@ def run_probe(settings: Settings) -> int:
     chat = openai_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
     probe(chat, settings.chat_model)
     print(f"{settings.chat_model} at {settings.chat_base_url}: the reply fits the strict schema")
+    if settings.review_model:
+        probe(chat, settings.review_model)
+        print(f"{settings.review_model} (the reviewer): the reply fits the strict schema")
     agent = openai_tool_chat(settings.chat_base_url, settings.chat_api_key.get_secret_value())
     probe_tools(agent, settings.chat_model)
     print(f"{settings.chat_model} at {settings.chat_base_url}: called tools and read a result")

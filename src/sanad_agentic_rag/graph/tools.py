@@ -178,11 +178,16 @@ class Toolbox:
         return "\n\n".join(new) or prompts.NO_RESULTS
 
     def _entry(self, label: str, result: Result) -> str:
-        lines = [f"[{label}] {self._searcher.model_text(result)}"]
-        if isinstance(result, HadithResult):
-            # A missing grade or attribution is left out, never filled in.
-            if result.grade:
-                lines.append(prompts.EVIDENCE_GRADE.format(grade=result.grade))
-            if result.attribution:
-                lines.append(prompts.EVIDENCE_ATTRIBUTION.format(attribution=result.attribution))
-        return "\n".join(lines)
+        return entry(self._searcher, label, result)
+
+
+def entry(searcher: Searcher, label: str, result: Result) -> str:
+    """A result as a model reads it: label, text, and the grade and source if there are any."""
+    lines = [f"[{label}] {searcher.model_text(result)}"]
+    if isinstance(result, HadithResult):
+        # A missing grade or attribution is left out, never filled in.
+        if result.grade:
+            lines.append(prompts.EVIDENCE_GRADE.format(grade=result.grade))
+        if result.attribution:
+            lines.append(prompts.EVIDENCE_ATTRIBUTION.format(attribution=result.attribution))
+    return "\n".join(lines)
