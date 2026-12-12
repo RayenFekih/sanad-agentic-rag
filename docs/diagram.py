@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-WIDTH, HEIGHT = 1000, 1120
+WIDTH, HEIGHT = 1000, 1220
 OUTPUT = Path(__file__).with_name("flow.gif")
 QUESTION = "كيف يتوضأ المسلم؟"
 
@@ -141,10 +141,18 @@ def svg(state: State) -> str:
         arrow("500,396 500,418 730,418 730,442"),
         arrow("270,787 270,808 500,808 500,826"),
         arrow("730,787 730,808 500,808 500,826"),
-        arrow("500,900 500,926"),
+        arrow("500,898 500,926"),
+        arrow("500,998 500,1026"),
+        # The reviewer may send a researcher back for one more search.
+        arrow("700,863 850,863 850,790", dashed=True),
+        arrow("300,863 150,863 150,790", dashed=True),
+        text(775, 884, "one more search,", 13, SOFT),
+        text(775, 902, "with a reason", 13, SOFT),
+        text(225, 884, "one more search,", 13, SOFT),
+        text(225, 902, "with a reason", 13, SOFT),
         # Shortcuts that never reach a researcher.
-        arrow("780,160 978,160 978,1010 954,1010", dashed=True),
-        arrow("220,260 22,260 22,1010 46,1010", dashed=True),
+        arrow("780,160 978,160 978,1110 954,1110", dashed=True),
+        arrow("220,260 22,260 22,1110 46,1110", dashed=True),
         text(972, 128, "reference or exact", 13, SOFT, anchor="end"),
         text(972, 146, "phrase: no model", 13, SOFT, anchor="end"),
         text(30, 228, "ruling, greeting, off-topic…", 13, SOFT, anchor="start"),
@@ -159,22 +167,24 @@ def svg(state: State) -> str:
                    QURAN_TOOLS, state),
         researcher("hadith", 510, HADITH, "Hadith researcher", "HadeethEnc records and grades",
                    HADITH_TOOLS, state),
-        step("checks", 828, "Checks in code",
+        step("reviewer", 828, "Reviewer",
+             "reads both picks · never selects", state, x=300, w=400),
+        step("checks", 928, "Checks in code",
              "only offered labels · صحيح first, one per narration · budgets", state),
-        box(50, 928, 900, 170, "answer" in state.active, radius=18),
-        text(500, 960, "Answer", 20, weight=600),
-        text(500, 984, "all text is copied from the database, never written by a model", 15, SOFT),
+        box(50, 1028, 900, 170, "answer" in state.active, radius=18),
+        text(500, 1060, "Answer", 20, weight=600),
+        text(500, 1084, "all text is copied from the database, never written by a model", 15, SOFT),
     ]  # fmt: skip
     for number, (color, title, note) in enumerate(CARDS[: state.cards]):
         left = 80 + number * 288
-        parts.append(box(left, 1004, 264, 74, True, color, PAPER, 12))
-        parts.append(text(left + 132, 1034, title, 19, color, 700))
-        parts.append(text(left + 132, 1062, note, 15, SOFT))
+        parts.append(box(left, 1104, 264, 74, True, color, PAPER, 12))
+        parts.append(text(left + 132, 1134, title, 19, color, 700))
+        parts.append(text(left + 132, 1162, note, 15, SOFT))
     for x, y in state.dots:
         parts.append(f'<circle cx="{x}" cy="{y}" r="11" fill="{ACCENT}" opacity="0.25"/>')
         parts.append(f'<circle cx="{x}" cy="{y}" r="6" fill="{ACCENT}"/>')
     if state.caption:
-        parts.append(text(500, 1113, state.caption, 12, SOFT))
+        parts.append(text(500, 1213, state.caption, 12, SOFT))
     return "".join(parts) + "</svg>"
 
 
@@ -219,13 +229,21 @@ def timeline() -> list[tuple[State, int]]:
     show(1100, active=both, tools={"quran:get_context", "hadith:search_hadith"})
     show(1100, active=both, tools={"quran:get_context", "hadith:get_hadith"})
     show(1100, active=both, tools={"quran:submit", "hadith:submit"})
-    travel(
+    to_reviewer = [
         [(270, 787), (270, 808), (500, 808), (500, 828)],
         [(730, 787), (730, 808), (500, 808), (500, 828)],
-        steps=8,
-    )
+    ]
+    travel(*to_reviewer, steps=8)
+    show(1300, active={"reviewer"})
+    # The reviewer asks the hadith researcher for one more search.
+    travel([(700, 863), (850, 863), (850, 790)], steps=6)
+    show(1000, active={"hadith"}, tools={"hadith:search_hadith"})
+    show(900, active={"hadith"}, tools={"hadith:submit"})
+    travel(to_reviewer[1], steps=6)
+    show(700, active={"reviewer"})
+    travel([(500, 898), (500, 928)], steps=3)
     show(1200, active={"checks"})
-    travel([(500, 900), (500, 928)], steps=3)
+    travel([(500, 998), (500, 1028)], steps=3)
     for cards in range(1, len(CARDS) + 1):
         show(600, active={"answer"}, cards=cards)
     show(2500, active={"answer"}, cards=len(CARDS))

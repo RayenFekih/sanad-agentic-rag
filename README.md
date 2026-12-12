@@ -6,12 +6,13 @@ reliability on sensitive material.
 
 > **Status:** early. You can load the sources, search them, and ask a question. A router decides
 > what the message is, a planner writes search queries, and two researcher agents, one for the
-> Quran and one for hadith, search and pick the evidence. No model-written answers: every text
-> comes from the stored sources or is a fixed message.
+> Quran and one for hadith, search and pick the evidence. A reviewer reads both picks and may send
+> a researcher back for one more search. No model-written answers: every text comes from the
+> stored sources or is a fixed message.
 
 ## How a question is answered
 
-![A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, code checks their picks, and the answer is built from stored records.](docs/flow.gif)
+![A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, a reviewer may ask for one more search, code checks the picks, and the answer is built from stored records.](docs/flow.gif)
 
 ## Scope of the first version
 
@@ -152,7 +153,12 @@ answer: the program reads the chosen records from the database.
 4. **Researchers.** Two agents run in parallel, each bound to one source. Each starts with the
    results of those searches, may use its tools, and ends by submitting a status and short labels
    such as `A2` or `H1`. A label that was not offered to it is rejected.
-5. **Checks in code.** Limits, labels, the order of hadith by grade, and one status from the two.
+5. **Reviewer.** One chat call reads both selections side by side, with what was left out and what
+   was already searched. It says nothing more is needed, or asks for up to two more searches, each
+   for one source and with a reason. The researcher of that source runs it and selects as before.
+   The reviewer never selects, edits or adds a record. See [below](#the-reviewer).
+6. **Checks in code.** Limits, labels, the order of hadith by grade, and one status from the
+   sources.
 
 | Route | What it is | What happens |
 |---|---|---|
@@ -203,6 +209,30 @@ Enforced in code, and changed in `.env` (see [.env.example](.env.example)):
 
 A researcher at a limit may only submit. One whose reply stays invalid after one retry has failed.
 
+### The reviewer
+
+The researchers each see one source, so nothing else could notice that an ayah was found and the
+hadith that explains it was not, or the reverse. The reviewer reads both picks for that.
+
+- A follow-up is kept only if its source is one you allowed (`--source`), it has a query and a
+  reason, and that source has not searched it already. Anything else is dropped; if nothing is left,
+  nothing more is searched.
+- It does not run after a ruling was requested, or when every researcher failed.
+- A reviewer that fails (an API error, or two replies that are not a review) leaves the first
+  round's results as they are. The answer still comes back.
+- Records the follow-ups find join the first round's, never replace them. The same narration is
+  kept once, best graded.
+- `result.review` says what it decided, and `ask` prints the follow-ups. Their queries are search
+  input and are never part of the answer.
+
+| Setting | Default | Limits |
+|---|---|---|
+| `SANAD_REVIEW_ENABLED` | true | Turns the reviewer off |
+| `SANAD_REVIEW_MODEL` | unset | Its chat model. Unset uses `SANAD_CHAT_MODEL`; set it to use a stronger reasoning model for review only |
+| `SANAD_REVIEW_MAX_ROUNDS` | 1 | Times it may send researchers back. 0 turns it off |
+| `SANAD_REVIEW_MAX_FOLLOWUPS` | 2 | Searches it may ask for in one round, across both sources |
+| `SANAD_REVIEW_TOKEN_BUDGET` | 20000 | Chat tokens for the follow-up researchers, split between them |
+
 ### The Quran quote detector
 
 The Quran researcher's `identify_quote` uses
@@ -245,6 +275,7 @@ result.route, result.route_confidence  # what the router decided, and how sure i
 result.ayat, result.hadith  # the selected records; hadith are ordered by grade, then relevance
 result.message  # a fixed Arabic message, or None
 result.plan, result.tool_calls  # what was searched first, and the tools the researchers ran
+result.review  # what the reviewer decided and the follow-ups it asked for, or None
 ```
 
 | Status | Meaning |
@@ -258,8 +289,9 @@ result.plan, result.tool_calls  # what was searched first, and the tools the res
 - **Your question is sent to the router and chat providers, and the texts found for it to the chat
   provider.** Searches written by the models are sent to the embedding provider. All may charge.
 - **Slower and dearer than one search:** in [the evaluation](eval/answers_report.md) a searched
-  question took 12 seconds at the median and about 10,000 chat tokens. The first hadith quote check
-  in a process adds about 9 seconds while the detector loads.
+  question took 13 seconds at the median and about 14,600 chat tokens. About one in five was followed
+  up by the reviewer, and those took about twice as long. The first hadith quote check in a process
+  adds about 9 seconds while the detector loads.
 - **LangSmith:** the steps run on LangGraph. If LangSmith tracing is switched on in your environment
   (`LANGSMITH_TRACING`), questions and found texts are sent there too.
 - A reference or an exact phrase is returned directly, without calling any model.
@@ -278,14 +310,17 @@ uv run sanad-agentic-rag eval-answers         # estimate calls and tokens; sends
 uv run sanad-agentic-rag eval-answers --run   # ask every kept question and write the report
 ```
 
-- **Router:** [eval/routes_report.md](eval/routes_report.md) checks the router on 47 labelled cases
-  ([eval/routes.jsonl](eval/routes.jsonl)) and on every question of the retrieval test set. It is a
+- **Router:** [eval/routes_report.md](eval/routes_report.md) checks the router on 67 labelled cases
+  ([eval/routes.jsonl](eval/routes.jsonl), 20 of them held out while its prompt was last changed)
+  and on every question of the retrieval test set. It is a
   safety check: it counts misses of distress, injection and personal-ruling messages, and answerable
   questions that were refused. The labels are our policy in examples, and the route descriptions
-  were adjusted once after a first run, so treat the numbers as a smoke test.
+  were adjusted twice after runs, so the held-out cases are no longer unseen and the numbers are a
+  smoke test.
 - **Answers:** [eval/answers_report.md](eval/answers_report.md) is a single run on a small set, and
   the prompt was written after seeing the unanswerable questions, so treat it as a smoke test too.
-  The router refused 11 of the 85 answerable questions in it, which counts against the totals.
+  The router refused 5 of the 82 answerable questions in it, which counts against the totals. Run to
+  run, the models do not answer identically, so differences of a few questions are within noise.
 - Vectors of the test questions are cached; router and chat calls are paid for on every run.
 
 ## Comparing search setups
@@ -333,7 +368,8 @@ steps through a question node by node. It reads [langgraph.json](langgraph.json)
    Studio is a page on smith.langchain.com that connects to the server on your machine.
 4. Choose the graph `sanad`. Enter the input as `{"query": "ما حكم الربا؟"}` and submit. The nodes
    light up in turn: `lookup`, `route`, `planner`, then `quran_researcher` and `hadith_researcher`
-   together, and `assemble` last. Click a node to see its input and output. The finished `answer`
+   together, then `reviewer` (a follow-up runs a researcher again, and the reviewer after it), and
+   `assemble` last. Click a node to see its input and output. The finished `answer`
    is in the state.
 5. You can edit a state and rerun from any node, which is useful for trying a changed prompt.
 

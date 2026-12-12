@@ -1,7 +1,7 @@
 import pytest
 
 from sanad_agentic_rag.evaluation.answers import Outcome, expected_status, report
-from sanad_agentic_rag.models import Answer, HadithResult, SourceRef
+from sanad_agentic_rag.models import Answer, FollowUp, HadithResult, Review, SourceRef
 
 SOURCE = SourceRef(dataset="hadith", attribution="a", version="1", retrieved="unknown")
 
@@ -55,3 +55,34 @@ def test_report_counts_statuses_and_selection():
     assert "| Selected records that were expected | 50.0% (1/2) |" in text
     assert "| answered | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |" in text
     assert "| bad |" in text and "| good |" not in text
+
+
+def test_report_counts_what_the_reviewer_asked_for_and_what_it_added():
+    asked = Review(
+        enough=False,
+        rounds=1,
+        tokens=30,
+        followups=[FollowUp(source="hadith", query="ب", reason="ج")],
+    )
+
+    def with_answer(base: Outcome, **update) -> Outcome:
+        return base.model_copy(update={"answer": base.answer.model_copy(update=update)})
+
+    followed = with_answer(
+        outcome("followed", "answered", "answered", relevant=[3], selected=[1, 3]),
+        review=asked,
+        followup_retrieved=[hadith(3)],
+    )
+    quiet = with_answer(
+        outcome("quiet", "answered", "answered", relevant=[1], selected=[1]),
+        review=Review(enough=True, tokens=10),
+    )
+    plain = outcome("plain", "answered", "answered", relevant=[1], selected=[1])
+    text = report([followed, quiet, plain], "m", {})
+    assert "| Questions reviewed | 66.7% (2/3) |" in text
+    assert "| Reviewer said nothing more to ask for | 50.0% (1/2) |" in text
+    assert "| Questions followed up | 50.0% (1/2) |" in text
+    assert "| Follow-up searches run | 1 |" in text
+    assert "| Expected records found only by a follow-up | 1 |" in text
+    assert "| ...and selected | 1 |" in text
+    assert "| Reviewer tokens | 40 |" in text

@@ -76,6 +76,20 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
         expected_picked += len(chosen & offered)
         picked += len(chosen)
 
+    reviewed = [o for o in called if o.answer.review]
+    followed = [o for o in reviewed if o.answer.review.followups]
+    others = [o for o in called if o not in followed]
+    # What only a follow-up search found, counted where the questions have expected records.
+    only_by_followup = picked_by_followup = 0
+    for o in scored:
+        found_later = {unit(r) for r in o.answer.followup_retrieved} & o.relevant
+        chosen = {unit(r) for r in (*o.answer.ayat, *o.answer.hadith)}
+        only_by_followup += len(found_later)
+        picked_by_followup += len(found_later & chosen)
+
+    def typical(group: list[Outcome]) -> str:
+        return f"{median(o.seconds for o in group):.1f}" if group else "n/a"
+
     times = sorted(o.seconds for o in called)
     lines = [
         "# Answering evaluation",
@@ -117,6 +131,41 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
                     "Records selected per question",
                     f"{picked / len(scored):.1f}" if scored else "n/a",
                 ),
+            ]
+        ),
+        "",
+        "## Review",
+        "",
+        "The reviewer reads both sources' selections and may send a researcher back for one more"
+        " search. It never selects. Questions that were refused or ruled on are not reviewed.",
+        "",
+        *_table(
+            [
+                ("Questions reviewed", _share(len(reviewed), len(called))),
+                (
+                    "Reviewer said nothing more to ask for",
+                    _share(sum(o.answer.review.enough for o in reviewed), len(reviewed)),
+                ),
+                (
+                    "Questions followed up",
+                    _share(len(followed), len(reviewed)),
+                ),
+                (
+                    "Follow-up searches run",
+                    str(sum(len(o.answer.review.followups) for o in followed)),
+                ),
+                (
+                    "Reviews that failed (first round kept)",
+                    str(sum(o.answer.review.failed for o in reviewed)),
+                ),
+                (
+                    "Expected records found only by a follow-up",
+                    str(only_by_followup),
+                ),
+                ("...and selected", str(picked_by_followup)),
+                ("Reviewer tokens", f"{sum(o.answer.review.tokens for o in reviewed):,}"),
+                ("Median seconds, followed up", typical(followed)),
+                ("Median seconds, not followed up", typical(others)),
             ]
         ),
         "",
