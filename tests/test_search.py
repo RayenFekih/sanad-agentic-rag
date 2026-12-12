@@ -1,6 +1,7 @@
 """Reference and phrase lookups need no services. Hybrid needs SANAD_TEST_OPENSEARCH_URL."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,18 @@ def test_what_the_researchers_tools_read_from_the_store(db):
         assert s.subcategories(7) == []
         assert s.category_within(7, [7]) and not s.category_within(7, [8])
         assert s.hadith_notes(1) == "المدرسة : مكان التعلم فائدة أولى فائدة ثانية"
+
+
+def test_the_store_and_the_vector_cache_work_from_other_threads(db, tmp_path):
+    # The researchers run on their own threads and share one searcher.
+    with VectorCache(tmp_path / "cache.db") as cache, searcher(db) as s:
+
+        def use(number: int) -> tuple:
+            cache.put("e", "m", [str(number)], [[float(number)]])
+            return cache.get("e", "m", str(number)), s.search("2:2").mode
+
+        with ThreadPoolExecutor(2) as pool:
+            assert list(pool.map(use, [1, 2])) == [([1.0], "reference"), ([2.0], "reference")]
 
 
 @pytest.mark.skipif(not URL, reason="needs OpenSearch")

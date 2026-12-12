@@ -275,7 +275,8 @@ def run_eval_answers(args: argparse.Namespace) -> int:
                 started = time.perf_counter()
                 try:
                     got = answerer.answer(question["question"])
-                except OpenAIError as error:
+                # The router raises the last two. One bad call must not lose a long, paid run.
+                except (OpenAIError, httpx.HTTPError, ValueError) as error:
                     errors[question["id"]] = type(error).__name__
                     in_a_row += 1
                     if in_a_row == 3:
@@ -295,7 +296,14 @@ def run_eval_answers(args: argparse.Namespace) -> int:
                 print(f"  {number} of {len(questions)}", flush=True)
         text = answers.report(outcomes, settings.chat_model, errors)
         args.report.write_text(text, encoding="utf-8", newline="\n")
-    except (ValueError, OSError, sqlite3.Error, OpenAIError, OpenSearchException) as error:
+    except (
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        OpenAIError,
+        OpenSearchException,
+        httpx.HTTPError,
+    ) as error:
         print(f"eval-answers failed: {error}", file=sys.stderr)
         return 1
     print(f"report: {args.report}")

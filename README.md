@@ -257,9 +257,9 @@ result.plan, result.tool_calls  # what was searched first, and the tools the res
 
 - **Your question is sent to the router and chat providers, and the texts found for it to the chat
   provider.** Searches written by the models are sent to the embedding provider. All may charge.
-- **Slower and dearer than one search:** in a few trial questions an answer took 10 to 25 seconds
-  and 5,000 to 20,000 chat tokens. The first hadith quote check in a process adds about 9 seconds
-  while the detector loads.
+- **Slower and dearer than one search:** in [the evaluation](eval/answers_report.md) a searched
+  question took 12 seconds at the median and about 10,000 chat tokens. The first hadith quote check
+  in a process adds about 9 seconds while the detector loads.
 - **LangSmith:** the steps run on LangGraph. If LangSmith tracing is switched on in your environment
   (`LANGSMITH_TRACING`), questions and found texts are sent there too.
 - A reference or an exact phrase is returned directly, without calling any model.
@@ -285,7 +285,7 @@ uv run sanad-agentic-rag eval-answers --run   # ask every kept question and writ
   were adjusted once after a first run, so treat the numbers as a smoke test.
 - **Answers:** [eval/answers_report.md](eval/answers_report.md) is a single run on a small set, and
   the prompt was written after seeing the unanswerable questions, so treat it as a smoke test too.
-  It predates the router and the researchers, so it does not describe the current flow.
+  The router refused 11 of the 85 answerable questions in it, which counts against the totals.
 - Vectors of the test questions are cached; router and chat calls are paid for on every run.
 
 ## Comparing search setups

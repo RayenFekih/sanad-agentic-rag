@@ -7,6 +7,7 @@ request, so nothing is paid for twice and an interrupted run resumes where it st
 import hashlib
 import math
 import sqlite3
+import threading
 from array import array
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -44,9 +45,13 @@ def _hash(text: str) -> str:
 
 
 class VectorCache:
+    """Safe to use from several threads: each thread gets its own connection."""
+
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path)
+        self._path = path
+        self._local = threading.local()
+        self._connections: list[sqlite3.Connection] = []
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS vectors (endpoint TEXT, model TEXT, dimensions INTEGER, "
             "input_sha256 TEXT, vector BLOB NOT NULL, "
@@ -57,7 +62,16 @@ class VectorCache:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self._db.close()
+        for db in self._connections:
+            db.close()
+
+    @property
+    def _db(self) -> sqlite3.Connection:
+        if not hasattr(self._local, "db"):
+            # Only `__exit__` touches a connection from another thread.
+            self._local.db = sqlite3.connect(self._path, check_same_thread=False)
+            self._connections.append(self._local.db)
+        return self._local.db
 
     def get(self, endpoint: str, model: str, text: str) -> list[float] | None:
         row = self._db.execute(
