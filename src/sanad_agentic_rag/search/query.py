@@ -221,6 +221,12 @@ class Searcher:
     def _category_parents(self) -> dict[int, int]:
         return {c.id: c.parent_id for c in self._store.iter_categories()}
 
+    def get_hadith(self, hadith_id: int) -> HadithResult:
+        """One record by its number. Raises `ValueError` if there is none."""
+        if not self._store.get_hadith(hadith_id):
+            raise ValueError(f"no such hadith: {hadith_id}")
+        return self._hadith_result(hadith_id)
+
     def hadith_notes(self, hadith_id: int) -> str:
         """The word meanings and benefits of one record, for a model to read. Never displayed."""
         hadith = self._store.get_hadith(hadith_id)

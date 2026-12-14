@@ -21,7 +21,8 @@ reliability on sensitive material.
   [HadeethEnc.com](https://hadeethenc.com). HadeethEnc is a curated selection, not the complete
   hadith collections.
 - **Language:** Arabic first.
-- **Consumption:** a Python library, with REST and MCP layers later.
+- **Consumption:** a Python library and an [MCP server](#using-it-from-other-agents-mcp), with a
+  REST layer later.
 
 ## Principles
 
@@ -330,6 +331,42 @@ result.review  # what the reviewer decided and the follow-ups it asked for, or N
   message can be missed, and an ordinary question can be refused, in particular a personal
   situation phrased as a question. The `injection` route is a first layer, not full protection:
   a cleverly worded attempt can pass. The status is not a ruling or a guarantee.
+
+## Using it from other agents (MCP)
+
+An [MCP](https://modelcontextprotocol.io) server gives other agents grounded, referenced records.
+It needs the data loaded and indexed, OpenSearch running (`just up`) and your `.env`. It talks over
+stdin and stdout, so the client starts it itself:
+
+```json
+{
+  "mcpServers": {
+    "sanad": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/sanad-agentic-rag", "--extra", "mcp",
+               "sanad-agentic-rag", "mcp"]
+    }
+  }
+}
+```
+
+With Claude Code:
+`claude mcp add sanad -- uv run --directory /path/to/sanad-agentic-rag --extra mcp sanad-agentic-rag mcp`
+
+`--directory` matters: the settings and data paths are relative to the project folder.
+
+| Tool | What it returns | Chat model and router |
+|---|---|---|
+| `ask(question, effort, source)` | The whole workflow: selected records, or a refusal | Yes (`minimal`: router only) |
+| `search(query, source, top_k)` | Search results, not reviewed | No |
+| `get_ayah(sura, aya)` | The tafsir passage holding that ayah | No |
+| `get_hadith(hadith_id)` | One hadith record | No |
+
+- Every result carries the stored text, grade and attribution. A missing grade stays `null`.
+- Nothing a model wrote is returned, so there is nothing to mistake for evidence.
+- `search` and the lookups skip the router: they do not check what was asked.
+- The server asks the calling agent to quote records verbatim and not to present them as a ruling.
+  That is a request, not a guarantee. What the calling agent writes is its own.
 
 ## Evaluating answers
 

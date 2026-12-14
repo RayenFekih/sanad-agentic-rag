@@ -2679,6 +2679,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+mcp = [
+    { name = "mcp" },
+]
 quran-detect = [
     { name = "quran-detector" },
 ]
@@ -2687,6 +2690,7 @@ quran-detect = [
 dev = [
     { name = "ipykernel" },
     { name = "langgraph-cli", extra = ["inmem"] },
+    { name = "mcp" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -2696,6 +2700,7 @@ requires-dist = [
     { name = "hadith-detector", specifier = ">=0.4,<0.5" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "langgraph", specifier = ">=1.2.25" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0" },
     { name = "openai", specifier = ">=3.65.0" },
     { name = "opensearch-py", specifier = ">=3.2.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
@@ -2703,12 +2708,13 @@ requires-dist = [
     { name = "quran-detector", marker = "extra == 'quran-detect'", specifier = ">=0.0.2,<0.1" },
     { name = "tiktoken", specifier = ">=0.14.0" },
 ]
-provides-extras = ["quran-detect"]
+provides-extras = ["quran-detect", "mcp"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "ipykernel", specifier = ">=7.4.0" },
     { name = "langgraph-cli", extras = ["inmem"], specifier = ">=0.5.0" },
+    { name = "mcp", specifier = ">=2.3.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.16.6" },
 ]

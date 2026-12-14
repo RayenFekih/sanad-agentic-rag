@@ -24,6 +24,9 @@ sanad-agentic-rag = "sanad_agentic_rag.cli:main"
 quran-detect = [
     "quran-detector>=0.0.2,<0.1",
 ]
+mcp = [
+    "mcp>=2.3.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
@@ -33,6 +36,7 @@ build-backend = "uv_build"
 dev = [
     "ipykernel>=7.4.0",
     "langgraph-cli[inmem]>=0.5.0",
+    "mcp>=2.3.0",
     "pytest>=9.2.0",
     "ruff>=0.16.6",
 ]

@@ -111,6 +111,10 @@ def _parser() -> argparse.ArgumentParser:
         )
         sub.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
 
+    commands.add_parser(
+        "mcp", help="serve ask, search and lookups to other agents over MCP (stdio)"
+    )
+
     review = commands.add_parser("review", help="review the retrieval test set in the browser")
     review.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     review.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
@@ -399,6 +403,21 @@ def run_eval_routes(args: argparse.Namespace) -> int:
         print(f"eval-routes failed: {error}", file=sys.stderr)
         return 1
     print(f"report: {args.report}")
+    return 0
+
+
+def run_mcp() -> int:
+    # stdout belongs to the protocol, so failures go to stderr only.
+    try:
+        from sanad_agentic_rag.serve import mcp_server
+    except ImportError:
+        print("mcp needs its extra: uv sync --extra mcp", file=sys.stderr)
+        return 1
+    try:
+        mcp_server.run()
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(f"mcp failed: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -705,6 +724,8 @@ def dry_run(sets: dict[str, list[Document]], models: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "mcp":
+        return run_mcp()
     if args.command == "review":
         return serve_review(args)
     if args.command == "eval-answers":
