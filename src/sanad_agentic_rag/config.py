@@ -9,6 +9,43 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from sanad_agentic_rag.models import Effort
+
+PRESETS: dict[Effort, dict] = {
+    Effort.MINIMAL: {"plan_max_queries": 1, "search_top_k": 5},
+    Effort.LOW: {
+        "plan_max_queries": 1,
+        "search_top_k": 5,
+        "max_tool_calls": 0,
+        "research_token_budget": 20_000,
+        "review_enabled": False,
+        "review_max_rounds": 0,
+        "review_max_followups": 2,
+        "review_token_budget": 20_000,
+    },
+    Effort.MEDIUM: {
+        "plan_max_queries": 3,
+        "search_top_k": 5,
+        "max_tool_calls": 4,
+        "research_token_budget": 40_000,
+        "review_enabled": True,
+        "review_max_rounds": 1,
+        "review_max_followups": 2,
+        "review_token_budget": 20_000,
+    },
+    Effort.HIGH: {
+        "plan_max_queries": 5,
+        "search_top_k": 10,
+        "max_tool_calls": 6,
+        "research_token_budget": 80_000,
+        "review_enabled": True,
+        "review_max_rounds": 2,
+        "review_max_followups": 3,
+        "review_token_budget": 40_000,
+    },
+}
+"""What each effort level sets. The defaults of the settings are the medium values."""
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -20,6 +57,8 @@ class Settings(BaseSettings):
         frozen=True,
     )
 
+    effort: Effort = Effort.MEDIUM
+    """How much of the workflow runs; see `PRESETS`. A setting you give yourself beats the level."""
     database_path: Path = Path("data/sanad.db")
     embedding_cache_path: Path = Path("data/embeddings.db")
     opensearch_url: str = "http://127.0.0.1:9200"
@@ -61,3 +100,16 @@ class Settings(BaseSettings):
     sent to it."""
     router_api_key: SecretStr | None = None
     router_model: str = "jev-latest"
+
+    def at(self, effort: Effort) -> "Settings":
+        """These settings at an effort level.
+
+        Each setting the level sets is filled in unless it was given explicitly, by an argument,
+        the environment or a settings file: yours wins. Always call it on the settings as loaded.
+        """
+        preset = {k: v for k, v in PRESETS[effort].items() if k not in self.model_fields_set}
+        return self.model_copy(update={**preset, "effort": effort})
+
+    def resolved(self) -> "Settings":
+        """The settings at their own `effort`."""
+        return self.at(self.effort)

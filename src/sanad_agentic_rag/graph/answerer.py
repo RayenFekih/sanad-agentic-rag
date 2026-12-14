@@ -13,7 +13,7 @@ from sanad_agentic_rag.graph.model import (
     settings_tool_chat,
 )
 from sanad_agentic_rag.graph.nodes import Context, State
-from sanad_agentic_rag.models import Answer, SourceType
+from sanad_agentic_rag.models import Answer, Effort, SourceType
 from sanad_agentic_rag.search.query import Searcher
 
 
@@ -30,6 +30,7 @@ class Answerer:
         agent: ToolChat | None = None,
     ) -> None:
         settings = settings or Settings()
+        self._settings = settings
         self._searcher = searcher or Searcher(settings)
         self._context = Context(
             settings,
@@ -52,15 +53,20 @@ class Answerer:
         categories: Sequence[int] | None = None,
         grades: Sequence[str] | None = None,
         top_k: int | None = None,
+        effort: Effort | None = None,
     ) -> Answer:
-        """The arguments are those of `Searcher.search`."""
+        """The arguments are those of `Searcher.search`, and how much of the workflow runs.
+
+        `effort` defaults to the configured level. A `top_k` of your own beats the level's.
+        """
+        level = self._settings.at(effort or self._settings.effort)
         filters = {
             "sources": sources,
             "categories": categories,
             "grades": grades,
-            "top_k": top_k,
+            "top_k": top_k or level.search_top_k,
         }
-        state: State = {"query": query, "filters": filters}
+        state: State = {"query": query, "filters": filters, "effort": level.effort}
         return graph.invoke(state, context=self._context)["answer"]
 
 
@@ -70,9 +76,10 @@ def answer(
     categories: Sequence[int] | None = None,
     grades: Sequence[str] | None = None,
     top_k: int | None = None,
+    effort: Effort | None = None,
     *,
     settings: Settings | None = None,
 ) -> Answer:
     """One question. For many, keep an `Answerer` open."""
     with Answerer(settings) as answerer:
-        return answerer.answer(query, sources, categories, grades, top_k)
+        return answerer.answer(query, sources, categories, grades, top_k, effort)

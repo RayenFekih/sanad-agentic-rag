@@ -113,6 +113,17 @@ class SourceType(StrEnum):
     HADITH = "hadith"
 
 
+class Effort(StrEnum):
+    """How much of the workflow runs for a question. The router runs at every level."""
+
+    MINIMAL = "minimal"
+    """No chat model: one search per source, results not reviewed."""
+    LOW = "low"
+    """The researchers pick from the first searches. No planner call, no reviewer."""
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 class SearchMode(StrEnum):
     REFERENCE = "reference"
     PHRASE = "phrase"
@@ -261,6 +272,8 @@ class Answer(Record):
     completion_tokens: int = 0
     """Both include the planner and every researcher."""
     planner_tokens: int = 0
+    effort: Effort | None = None
+    """What ran. None for a reference or phrase lookup, which uses no model."""
     review: Review | None = None
     followup_retrieved: list[QuranResult | HadithResult] = []
     """What only a follow-up search found, selected or not."""

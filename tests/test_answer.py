@@ -4,12 +4,13 @@ import json
 
 import pytest
 
-from sanad_agentic_rag.config import Settings
+from sanad_agentic_rag.config import PRESETS, Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.answerer import Answerer
 from sanad_agentic_rag.graph.model import Reply, ToolCall, Turn, Verdict
 from sanad_agentic_rag.models import (
     AyahText,
+    Effort,
     HadithResult,
     QuranResult,
     Route,
@@ -98,6 +99,7 @@ def ask(
     sources=None,
     settings: dict | None = None,
     reviews: list[str] | None = None,
+    effort: str | None = None,
     **filters,
 ):
     """The reviewer is off unless `reviews`, the replies it gets in turn, are given."""
@@ -120,11 +122,11 @@ def ask(
         return Verdict(choice=route, probabilities={route: 0.9}, confidence=0.8, input_tokens=7)
 
     searcher = searcher or FakeSearcher()
-    config = Settings(
-        _env_file=None, **({"review_enabled": reviews is not None} | (settings or {}))
-    )
+    # The reviewer is pinned off unless replies are given, so an effort level cannot turn it on.
+    pinned = {} if reviews is not None else {"review_enabled": False}
+    config = Settings(_env_file=None, **(pinned | (settings or {})))
     with Answerer(config, searcher=searcher, router=router, chat=chat, agent=agent) as answerer:
-        found = answerer.answer(query, sources, **filters)
+        found = answerer.answer(query, sources, effort=effort, **filters)
     return found, agent, searcher, planned
 
 
@@ -410,3 +412,83 @@ def test_each_round_is_reviewed_again_until_the_limit():
     assert len(agent.reviewed) == 2
     # The second review is told what was searched, so it does not repeat it.
     assert "hadith: q | أ" in agent.reviewed[1][1]["content"].replace("q |", "q |")
+
+
+# Effort levels
+
+
+def tools_offered(agent, who="A") -> list[str]:
+    return agent.sent[who][0][1]
+
+
+def test_the_medium_preset_is_what_every_setting_defaults_to():
+    defaults = Settings(_env_file=None)
+    assert defaults.effort == Effort.MEDIUM
+    assert {name: getattr(defaults, name) for name in PRESETS[Effort.MEDIUM]} == PRESETS[
+        Effort.MEDIUM
+    ]
+    for level in (Effort.LOW, Effort.HIGH):
+        assert PRESETS[level].keys() == PRESETS[Effort.MEDIUM].keys()
+    assert PRESETS[Effort.MINIMAL].keys() <= PRESETS[Effort.MEDIUM].keys()
+
+
+def test_a_level_fills_in_only_what_was_not_set():
+    settings = Settings(_env_file=None, max_tool_calls=9)
+    low, high = settings.at(Effort.LOW), settings.at(Effort.HIGH)
+    assert (low.max_tool_calls, low.review_enabled, low.effort) == (9, False, Effort.LOW)
+    assert (high.max_tool_calls, high.search_top_k, high.effort) == (9, 10, Effort.HIGH)
+    assert (settings.max_tool_calls, settings.search_top_k, settings.effort) == (
+        9,
+        5,
+        Effort.MEDIUM,
+    )
+
+
+def test_the_configured_level_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("SANAD_EFFORT", "low")
+    settings = Settings(_env_file=None)
+    assert (settings.effort, settings.resolved().max_tool_calls) == (Effort.LOW, 0)
+
+
+def test_the_answer_says_which_level_ran_and_medium_is_the_default():
+    found, _, _, planned = ask()
+    assert (found.effort, len(planned)) == (Effort.MEDIUM, 1)
+    found, *_ = ask(effort="high")
+    assert found.effort == Effort.HIGH
+
+
+def test_low_has_no_planner_call_no_tools_and_no_reviewer():
+    found, agent, _, planned = ask(effort="low", reviews=[verdict(want())])
+    assert (found.status, found.effort) == ("answered", Effort.LOW)
+    assert planned == [] and agent.reviewed == [] and found.review is None
+    assert tools_offered(agent) == ["submit"] and tools_offered(agent, "H") == ["submit"]
+    assert found.plan == {"quran": ["q"], "hadith": ["q"]}
+
+
+def test_medium_offers_the_tools_and_high_allows_a_second_review_round():
+    _, agent, *_ = ask()
+    assert len(tools_offered(agent)) > 1
+    found, agent, *_ = ask(
+        hadith=[[submit("answered", "H1")]] + [[submit("insufficient_evidence")]] * 2,
+        reviews=[verdict(want(query="أ")), verdict(want(query="ب"))],
+        effort="high",
+    )
+    assert (found.review.rounds, len(agent.reviewed)) == (2, 2)
+
+
+def test_high_searches_ten_results_and_a_top_k_of_your_own_still_wins():
+    for effort, top_k, expected in [("high", None, 10), ("medium", None, 5), ("high", 3, 3)]:
+        _, _, searcher, _ = ask(effort=effort, **({"top_k": top_k} if top_k else {}))
+        assert {filters["top_k"] for *_, filters in searcher.searched} == {expected}
+
+
+def test_a_setting_of_your_own_beats_the_level():
+    _, agent, *_ = ask(effort="low", settings={"max_tool_calls": 2})
+    assert len(tools_offered(agent)) > 1
+
+
+def test_a_lookup_ran_no_level_and_a_refusal_ran_only_the_router():
+    found, *_ = ask(searcher=FakeSearcher(mode=SearchMode.REFERENCE))
+    assert found.effort is None
+    found, agent, _, planned = ask(route="personal_ruling", effort="high")
+    assert (found.effort, planned, agent.sent) == (Effort.HIGH, [], {"A": [], "H": []})

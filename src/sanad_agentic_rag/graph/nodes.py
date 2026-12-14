@@ -32,6 +32,7 @@ from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.models import (
     Answer,
     AnswerStatus,
+    Effort,
     FollowUp,
     HadithResult,
     QuranResult,
@@ -71,6 +72,14 @@ class Context:
     agent: ToolChat | None = None
     thread_id: str | None = None
     """Set by LangGraph Studio on every run. Not used."""
+    _resolved: dict[Effort, Settings] = field(default_factory=dict, repr=False)
+
+    def settings_for(self, effort: Effort | None) -> Settings:
+        """The settings at an effort level; the configured level if there is none."""
+        effort = effort or self.settings.effort
+        if effort not in self._resolved:
+            self._resolved[effort] = self.settings.at(effort)
+        return self._resolved[effort]
 
 
 _default = threading.local()
@@ -100,6 +109,8 @@ def _context(runtime: Runtime[Context]) -> Context:
 
 class State(TypedDict, total=False):
     query: str
+    effort: Effort
+    """How much of the workflow runs. Absent: the configured level."""
     filters: dict
     found: SearchResults
     route: Route | None
@@ -136,6 +147,7 @@ class Task(TypedDict):
     token_budget: int
     reason: str
     round: int
+    effort: Effort
 
 
 def lookup(state: State, runtime: Runtime[Context]) -> State:
@@ -195,7 +207,8 @@ def plan(state: State, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
     # The first round starts a researcher for every source the caller allows.
     sources = [SourceType(s) for s in state.get("filters", {}).get("sources") or SourceType]
-    queries, reply = make_plan(context.chat, context.settings, state["query"], sources)
+    settings = context.settings_for(state.get("effort"))
+    queries, reply = make_plan(context.chat, settings, state["query"], sources)
     return {
         "plan": queries,
         "planner_prompt_tokens": reply.prompt_tokens if reply else 0,
@@ -205,7 +218,8 @@ def plan(state: State, runtime: Runtime[Context]) -> State:
 
 def after_plan(state: State, runtime: Runtime[Context]) -> list[Send]:
     """One researcher for each source in the plan, run in parallel."""
-    budget = _context(runtime).settings.research_token_budget // len(state["plan"])
+    settings = _context(runtime).settings_for(state.get("effort"))
+    budget = settings.research_token_budget // len(state["plan"])
     return [
         Send(
             f"{source}_researcher",
@@ -217,6 +231,7 @@ def after_plan(state: State, runtime: Runtime[Context]) -> list[Send]:
                 token_budget=budget,
                 reason="",
                 round=0,
+                effort=settings.effort,
             ),
         )
         for source, queries in state["plan"].items()
@@ -225,14 +240,16 @@ def after_plan(state: State, runtime: Runtime[Context]) -> list[Send]:
 
 def researcher(task: Task, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
-    found = research(context.agent, context.searcher, context.settings, **task)
+    settings = context.settings_for(task["effort"])
+    given = {name: value for name, value in task.items() if name != "effort"}
+    found = research(context.agent, context.searcher, settings, **given)
     return {"findings": [found]}
 
 
 def reviewer(state: State, runtime: Runtime[Context]) -> State:
     """Ask for more searching, if the reviewer wants it and the rounds allow."""
     context = _context(runtime)
-    settings = context.settings
+    settings = context.settings_for(state.get("effort"))
     rounds = state.get("round", 0)
     if not settings.review_enabled or rounds >= settings.review_max_rounds:
         return {"pending": []}
@@ -270,7 +287,8 @@ def after_review(state: State, runtime: Runtime[Context]) -> list[Send] | str:
     pending = state.get("pending")
     if not pending:
         return "assemble"
-    budget = _context(runtime).settings.review_token_budget // len(pending)
+    settings = _context(runtime).settings_for(state.get("effort"))
+    budget = settings.review_token_budget // len(pending)
     return [
         Send(
             f"{followup.source}_researcher",
@@ -282,6 +300,7 @@ def after_review(state: State, runtime: Runtime[Context]) -> list[Send] | str:
                 token_budget=budget,
                 reason=followup.reason,
                 round=state["round"],
+                effort=settings.effort,
             ),
         )
         for followup in pending
@@ -378,6 +397,7 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
             + reviewing[1]
             + sum(f.completion_tokens for f in findings),
             planner_tokens=sum(planned),
+            effort=_context(runtime).settings_for(state.get("effort")).effort if route else None,
             review=review_record,
             followup_retrieved=later if retrieved else [],
             router_tokens=state.get("router_tokens", 0),
