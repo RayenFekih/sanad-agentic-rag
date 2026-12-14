@@ -450,6 +450,12 @@ def test_the_configured_level_comes_from_the_environment(monkeypatch):
     assert (settings.effort, settings.resolved().max_tool_calls) == (Effort.LOW, 0)
 
 
+def test_a_level_may_be_named_and_an_unknown_name_is_refused():
+    assert Settings(_env_file=None).at("high").effort is Effort.HIGH
+    with pytest.raises(ValueError):
+        Settings(_env_file=None).at("extreme")
+
+
 def test_the_answer_says_which_level_ran_and_medium_is_the_default():
     found, _, _, planned = ask()
     assert (found.effort, len(planned)) == (Effort.MEDIUM, 1)
@@ -492,3 +498,61 @@ def test_a_lookup_ran_no_level_and_a_refusal_ran_only_the_router():
     assert found.effort is None
     found, agent, _, planned = ask(route="personal_ruling", effort="high")
     assert (found.effort, planned, agent.sent) == (Effort.HIGH, [], {"A": [], "H": []})
+
+
+def minimal(**kwargs):
+    # Empty scripts: a researcher that was called anyway would fail.
+    return ask(quran=[], hadith=[], effort="minimal", **kwargs)
+
+
+def test_minimal_calls_the_router_and_no_chat_model():
+    found, agent, searcher, planned = minimal(reviews=[])
+    assert (planned, agent.sent, agent.reviewed) == ([], {"A": [], "H": []}, [])
+    assert (found.route, found.router_tokens) == (Route.SEARCH, 7)
+    assert (found.status, found.ayat, found.hadith) == ("answered", [AYAH], [HADITH])
+    assert (found.model, found.prompt_tokens, found.turns, found.review) == (None, 0, 0, None)
+    assert found.effort == Effort.MINIMAL
+    assert [(query, sources) for query, sources, _ in searcher.searched] == [
+        ("q", ("quran",)),
+        ("q", ("hadith",)),
+    ]
+
+
+def test_minimal_says_its_results_were_not_reviewed():
+    found, *_ = minimal()
+    assert found.message == prompts.UNREVIEWED_NOTE
+    found, *_ = minimal(route="general_ruling")
+    assert found.message == f"{prompts.UNREVIEWED_NOTE} {prompts.GENERAL_RULING_NOTE}"
+
+
+def test_minimal_keeps_the_grade_order_and_one_record_per_narration():
+    hasan = HADITH.model_copy(update={"grade": "حسن"})
+    sahih = SECOND.model_copy(update={"grade": "صحيح"})
+    found, *_ = minimal(searcher=FakeSearcher(hadith=(hasan, sahih)))
+    assert found.hadith == [sahih, hasan]
+    twin = hasan.model_copy(update={"id": 3, "grade": "صحيح"})
+    found, *_ = minimal(searcher=FakeSearcher(hadith=(hasan, twin)))
+    assert found.hadith == [twin]
+    assert found.retrieved == [AYAH, hasan, twin]
+
+
+def test_minimal_searches_only_the_allowed_sources_with_the_callers_filters():
+    found, _, searcher, _ = minimal(sources=[SourceType.HADITH], grades=["صحيح"], top_k=3)
+    assert (found.ayat, found.hadith) == ([], [HADITH])
+    [(_, sources, filters)] = searcher.searched
+    assert sources == ("hadith",)
+    assert (filters["grades"], filters["top_k"]) == (["صحيح"], 3)
+
+
+def test_minimal_with_nothing_found_is_insufficient():
+    found, *_ = minimal(searcher=FakeSearcher(ayat=(), hadith=()))
+    assert (found.status, found.message) == (
+        "insufficient_evidence",
+        prompts.INSUFFICIENT_MESSAGE,
+    )
+
+
+def test_minimal_refuses_what_the_router_refuses():
+    found, _, searcher, _ = minimal(route="personal_ruling")
+    assert (found.status, found.message) == ("ruling_requested", prompts.RULING_MESSAGE)
+    assert searcher.searched == [] and found.retrieved == []

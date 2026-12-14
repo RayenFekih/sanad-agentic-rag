@@ -5,7 +5,8 @@ nothing here is global. The router decides what a message is before anything is 
 planner then writes search queries, and one researcher per source returns labels and a status.
 The reviewer reads both and may send researchers back for one more search each. Every text in an
 `Answer` comes from the store or is a fixed message. Reference and phrase lookups are answered
-without any model.
+without any model. At `minimal` effort no chat model is used either: each source is searched once
+and the results are listed as unreviewed.
 """
 
 import operator
@@ -18,6 +19,7 @@ from langgraph.types import Send
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
+from sanad_agentic_rag.graph.grades import prefer_authentic
 from sanad_agentic_rag.graph.model import (
     Chat,
     Router,
@@ -172,8 +174,32 @@ def route(state: State, runtime: Runtime[Context]) -> State:
     return update
 
 
-def after_route(state: State) -> str:
-    return "plan" if state["route"] in SEARCHING else "assemble"
+def after_route(state: State, runtime: Runtime[Context]) -> str:
+    if state["route"] not in SEARCHING:
+        return "assemble"
+    effort = _context(runtime).settings_for(state.get("effort")).effort
+    return "quick_search" if effort is Effort.MINIMAL else "plan"
+
+
+def quick_search(state: State, runtime: Runtime[Context]) -> State:
+    """Minimal effort: search each allowed source once with the question, and no chat model.
+
+    Nothing is judged. The hadith are put in grade order, one per narration, as after a researcher.
+    """
+    searcher = _context(runtime).searcher
+    filters = dict(state.get("filters", {}))
+    findings = []
+    for source in [SourceType(s) for s in filters.pop("sources", None) or SourceType]:
+        found = searcher.search(state["query"].strip(), sources=[source], **filters)
+        results = list(found.ayat if source is SourceType.QURAN else found.hadith)
+        selected = results
+        if source is SourceType.HADITH:
+            selected = prefer_authentic(results, results)
+        status = AnswerStatus.ANSWERED if results else AnswerStatus.INSUFFICIENT
+        findings.append(
+            Findings(source=source, status=status, selected=selected, retrieved=results)
+        )
+    return {"findings": findings}
 
 
 def _source(sources: list) -> str:
@@ -328,6 +354,7 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
     results: list[QuranResult | HadithResult] = []
     retrieved: list[QuranResult | HadithResult] = []
     mode = exact_match = message = None
+    effort = _context(runtime).settings_for(state.get("effort")).effort
     if route in REFUSALS:
         status, message = REFUSALS[route]
     elif findings:
@@ -338,8 +365,12 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
         retrieved = [r for f in findings for r in f.retrieved]
         if status is AnswerStatus.ANSWERED:
             results = [r for f in findings if f.status is status for r in f.selected]
+            notes = []
+            if effort is Effort.MINIMAL:
+                notes.append(prompts.UNREVIEWED_NOTE)
             if route is Route.GENERAL_RULING:
-                message = prompts.GENERAL_RULING_NOTE
+                notes.append(prompts.GENERAL_RULING_NOTE)
+            message = " ".join(notes) or None
         elif status is AnswerStatus.RULING:
             # The backstop: a researcher saw a request for a ruling that the router missed.
             retrieved = []
@@ -387,7 +418,7 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
             ayat=ayat,
             hadith=hadith,
             retrieved=retrieved,
-            model=_context(runtime).settings.chat_model if findings else None,
+            model=_context(runtime).settings.chat_model if any(f.turns for f in findings) else None,
             plan=state.get("plan", {}),
             tool_calls=[use for f in findings for use in f.tool_calls],
             turns=sum(f.turns for f in findings),
@@ -397,7 +428,7 @@ def assemble(state: State, runtime: Runtime[Context]) -> State:
             + reviewing[1]
             + sum(f.completion_tokens for f in findings),
             planner_tokens=sum(planned),
-            effort=_context(runtime).settings_for(state.get("effort")).effort if route else None,
+            effort=effort if route else None,
             review=review_record,
             followup_retrieved=later if retrieved else [],
             router_tokens=state.get("router_tokens", 0),

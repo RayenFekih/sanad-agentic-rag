@@ -107,6 +107,7 @@ class Settings(BaseSettings):
         Each setting the level sets is filled in unless it was given explicitly, by an argument,
         the environment or a settings file: yours wins. Always call it on the settings as loaded.
         """
+        effort = Effort(effort)  # A caller may pass the name of a level.
         preset = {k: v for k, v in PRESETS[effort].items() if k not in self.model_fields_set}
         return self.model_copy(update={**preset, "effort": effort})
 
