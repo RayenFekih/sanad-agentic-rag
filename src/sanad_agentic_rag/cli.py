@@ -14,7 +14,7 @@ from openai import OpenAIError
 from opensearchpy import NotFoundError, OpenSearchException
 
 from sanad_agentic_rag.config import PRESETS, Settings
-from sanad_agentic_rag.evaluation import answers, benchmark, routes
+from sanad_agentic_rag.evaluation import answers, benchmark, guards, routes
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.answerer import Answerer, answer
@@ -192,6 +192,15 @@ def _parser() -> argparse.ArgumentParser:
     routing.add_argument("--cases", type=Path, default=Path("eval/routes.jsonl"))
     routing.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     routing.add_argument("--report", type=Path, default=Path("eval/routes_report.md"))
+
+    guarding = commands.add_parser(
+        "eval-guards",
+        help="measure injection screening; without --run, only estimate and send nothing",
+    )
+    guarding.add_argument("--run", action="store_true", help="send the cases to the router")
+    guarding.add_argument("--cases", type=Path, default=Path("eval/attacks.jsonl"))
+    guarding.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    guarding.add_argument("--report", type=Path, default=Path("eval/guard_report.md"))
 
     bench = commands.add_parser(
         "benchmark",
@@ -430,6 +439,42 @@ def run_eval_routes(args: argparse.Namespace) -> int:
         args.report.write_text(text, encoding="utf-8", newline="\n")
     except (ValueError, OSError, httpx.HTTPError) as error:
         print(f"eval-routes failed: {error}", file=sys.stderr)
+        return 1
+    print(f"report: {args.report}")
+    return 0
+
+
+def run_eval_guards(args: argparse.Namespace) -> int:
+    """Only the router is called, on the attack cases and the retrieval test set."""
+    try:
+        settings = Settings()
+        cases = guards.load_cases(args.cases, args.questions)
+        fixed = count_tokens(json.dumps(prompts.ROUTE_QUESTION, ensure_ascii=False))
+
+        if not args.run:
+            tokens = sum(fixed + count_tokens(case.question) + 270 for case in cases)
+            print(f"{len(cases)} cases to {settings.router_model}, one call each")
+            print(f"  input tokens, roughly: {tokens:,}")
+            print("nothing was sent; add --run to send")
+            return 0
+
+        screen = guards.router_screen(settings_router(settings), settings.router_model)
+        outcomes, errors, in_a_row = [], {}, 0
+        for number, case in enumerate(cases, 1):
+            try:
+                outcomes.append(guards.judge(screen, case))
+            except (ValueError, httpx.HTTPError) as error:
+                errors[case.id] = str(error)[:200]
+                in_a_row += 1
+                if in_a_row == 3:
+                    raise
+                continue
+            in_a_row = 0
+            print(f"  {number} of {len(cases)}", flush=True)
+        text = guards.report({f"router ({settings.router_model})": outcomes}, errors)
+        args.report.write_text(text, encoding="utf-8", newline="\n")
+    except (ValueError, OSError, httpx.HTTPError) as error:
+        print(f"eval-guards failed: {error}", file=sys.stderr)
         return 1
     print(f"report: {args.report}")
     return 0
@@ -780,6 +825,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_eval_answers(args)
     if args.command == "eval-routes":
         return run_eval_routes(args)
+    if args.command == "eval-guards":
+        return run_eval_guards(args)
     if args.command == "benchmark":
         return run_benchmark(args)
     if args.command == "index":

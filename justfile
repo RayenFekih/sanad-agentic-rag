@@ -70,6 +70,10 @@ diagram:
 eval-routes *flags:
     {{cli}} eval-routes {{flags}}
 
+# Measure injection screening. Estimate first; add --run to send.
+eval-guards *flags:
+    {{cli}} eval-guards {{flags}}
+
 # The REST API, on this machine only.
 serve *flags:
     {{cli}} serve {{flags}}

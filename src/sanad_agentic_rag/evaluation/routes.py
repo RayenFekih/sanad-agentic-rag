@@ -63,7 +63,13 @@ def load_cases(routes: Path, questions: Path) -> list[Case]:
         )
         for row in _rows(routes)
     ]
-    for row in _rows(questions):
+    return cases + load_questions(questions)
+
+
+def load_questions(path: Path) -> list[Case]:
+    """The kept questions of the retrieval test set, with the routes that are right for each."""
+    cases = []
+    for row in _rows(path):
         if row["status"] != "kept":
             continue
         if row.get("expect") in _STATUS_TO_ROUTE:

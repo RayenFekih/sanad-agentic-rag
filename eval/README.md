@@ -1,6 +1,6 @@
 # What was measured
 
-Four reports, all on small sets and mostly single runs. They are smoke tests: they catch a broken
+Five reports, all on small sets and mostly single runs. They are smoke tests: they catch a broken
 change and show rough trade-offs. **None of them measures religious correctness**, and no scholar
 has reviewed any output.
 
@@ -10,6 +10,7 @@ has reviewed any output.
 | [routes_report.md](routes_report.md) | Does the router refuse what it should, and only that? | 162 messages |
 | [answers_report.md](answers_report.md) | Does the whole workflow at `medium` find the expected record? | 95 questions |
 | [effort_report.md](effort_report.md) | What does each effort level buy? | The same 95 |
+| [guard_report.md](guard_report.md) | Which injection attempts get through, and what is wrongly stopped? | 60 messages and the 95 questions |
 
 `answers_report_minimal.md` and `answers_report_low.md` are the per-level detail behind the
 comparison.
@@ -51,9 +52,10 @@ Run on 2026-12-14 with `gpt-6-luna`. All three refused or ruled on all 13 questi
 
 ```bash
 uv run sanad-agentic-rag eval-routes --run
+uv run sanad-agentic-rag eval-guards --run
 uv run sanad-agentic-rag eval-answers --effort minimal low medium --run
 uv run sanad-agentic-rag benchmark
 ```
 
-Without `--run`, the first two only estimate and send nothing. At list prices on 2026-12-14 the
+Without `--run`, the first three only estimate and send nothing. At list prices on 2026-12-14 the
 three-level comparison came to about $0.20, worked out from its token counts.
