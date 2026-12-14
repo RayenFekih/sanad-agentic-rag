@@ -10,11 +10,12 @@ import queue
 import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -34,6 +35,12 @@ from sanad_agentic_rag.serve.views import (
 
 HOST = "127.0.0.1"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+PAGE = Path(__file__).with_name("ui.html")
+# The demo page may run its own script and style, and talk to this server. Nothing else loads.
+PAGE_POLICY = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +120,11 @@ def create_app(answerer: Answerer, searcher: Searcher, hosts: list[str] | None =
 
     # Refuses other host names, so a web name pointed at this machine gets nothing.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts or LOCAL_HOSTS)
+
+    @app.get("/", include_in_schema=False)
+    def page() -> HTMLResponse:
+        html = PAGE.read_text(encoding="utf-8")
+        return HTMLResponse(html, headers={"content-security-policy": PAGE_POLICY})
 
     @app.get("/api/health")
     def health() -> dict:

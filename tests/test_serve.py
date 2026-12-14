@@ -244,3 +244,12 @@ def test_questions_asked_at_once_are_each_answered():
             pool.map(lambda _: served.post("/api/ask", json={"question": "q"}), range(6))
         )
     assert [r.json()["status"] for r in replies] == ["answered"] * 6
+
+
+def test_the_demo_page_loads_nothing_from_elsewhere_and_reads_no_text_as_html():
+    response = client().get("/")
+    assert response.status_code == 200
+    assert response.headers["content-security-policy"].startswith("default-src 'none'")
+    page = response.text
+    for forbidden in ("http://", "https://", "innerHTML", "outerHTML", "insertAdjacentHTML"):
+        assert forbidden not in page

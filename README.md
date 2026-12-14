@@ -368,7 +368,26 @@ With Claude Code:
 - The server asks the calling agent to quote records verbatim and not to present them as a ruling.
   That is a request, not a guarantee. What the calling agent writes is its own.
 
+## The demo page
+
+```bash
+just up
+just serve          # then open http://127.0.0.1:8000
+```
+
+![The demo page while a question is being researched: a timeline shows the router, the planner's searches and the two researchers at work.](docs/demo.png)
+
+Ask a question and watch the router, the planner, the researchers and the reviewer work, then read
+the records: Uthmani ayat, tafsir, and hadith with their grade, attribution and reference. **Compare
+with** runs the same question at a second effort level, side by side, with time and tokens. The page
+is one file with no build step, loads nothing from elsewhere, and shows every text as text.
+
+The ayat are drawn with whichever Quran font you have installed (`KFGQPC HAFS Uthmanic Script`,
+`Amiri Quran`, `Scheherazade New`), and otherwise with your system's Arabic font. None is bundled.
+
 ## Using it over HTTP
+
+The same server, without the page:
 
 ```bash
 just up

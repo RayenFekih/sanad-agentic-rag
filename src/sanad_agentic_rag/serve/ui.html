@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sanad-agentic-rag</title>
+<style>
+  :root {
+    --page: #f6f5f2; --card: #ffffff; --ink: #1f2933; --soft: #66737f; --line: #dde1e6;
+    --accent: #0f766e; --accent-soft: #e6f4f2; --quran: #1d4ed8; --hadith: #9a3412;
+    --note: #fff7e0; --note-line: #e6c566; --error: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #14181c; --card: #1d2329; --ink: #e8ebee; --soft: #9aa6b2; --line: #313a43;
+      --accent: #2dd4bf; --accent-soft: #133532; --quran: #8fb0ff; --hadith: #f0a37e;
+      --note: #35300f; --note-line: #7d6a1e; --error: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.55 "Segoe UI", system-ui, Arial, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--soft); margin: 2px 0 18px; }
+  form, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  form { padding: 16px; }
+  .ask { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; font-size: 19px; padding: 10px 14px; }
+  input, select, button { font: inherit; color: inherit; background: var(--card);
+                          border: 1px solid var(--line); border-radius: 8px; }
+  select { padding: 6px 8px; }
+  button { padding: 8px 16px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--card);
+                   font-weight: 600; }
+  .options { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 12px;
+             color: var(--soft); }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .examples button { font-size: 14px; padding: 4px 10px; }
+  #runs { display: grid; gap: 16px; margin-top: 18px; }
+  #runs.single .run { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px;
+                      align-items: start; }
+  #runs.compare { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  #runs.compare .activity { margin-bottom: 14px; }
+  @media (max-width: 820px) {
+    #runs.single .run, #runs.compare { grid-template-columns: minmax(0, 1fr); }
+  }
+  .activity { padding: 14px 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--soft);
+       margin: 0 0 8px; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { border-left: 2px solid var(--line); padding: 0 0 12px 12px; position: relative; }
+  .timeline li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px;
+                         height: 10px; border-radius: 50%; background: var(--accent); }
+  .timeline li.quran::before { background: var(--quran); }
+  .timeline li.hadith::before { background: var(--hadith); }
+  .who { font-weight: 600; }
+  li.quran .who { color: var(--quran); }
+  li.hadith .who { color: var(--hadith); }
+  .when { float: right; color: var(--soft); font-size: 12px; }
+  .detail { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+  code { font-family: Consolas, monospace; color: var(--ink); }
+  .model-note { font-size: 12px; color: var(--soft); border-top: 1px solid var(--line);
+                padding-top: 8px; margin: 4px 0 0; }
+  .working { color: var(--soft); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px;
+          background: var(--card); }
+  .chip.status { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .message { background: var(--note); border: 1px solid var(--note-line); border-radius: 10px;
+             padding: 10px 14px; margin-bottom: 12px; font-size: 17px; }
+  .error { color: var(--error); }
+  .record { padding: 14px 18px; margin-bottom: 12px; border-inline-start: 4px solid var(--quran); }
+  .record.hadith { border-inline-start-color: var(--hadith); }
+  .ref { font-weight: 600; color: var(--quran); }
+  .record.hadith .ref { color: var(--hadith); }
+  /* Source text: shown exactly as stored, line breaks included. */
+  .source { white-space: pre-wrap; }
+  .ayah { font-family: "KFGQPC HAFS Uthmanic Script", "Amiri Quran", "Scheherazade New",
+          "Traditional Arabic", serif; font-size: 27px; line-height: 2.1; margin: 4px 0; }
+  .hadith-text { font-size: 19px; line-height: 1.9; margin: 6px 0; }
+  .meta { color: var(--soft); font-size: 14px; }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--accent); }
+  details .source { font-size: 17px; line-height: 1.9; margin: 6px 0 0; }
+  footer { color: var(--soft); font-size: 13px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>sanad-agentic-rag</h1>
+  <p class="lead">Agents search the Quran, tafsir and hadith. Every text shown is copied from the
+    stored sources; no model writes an answer. Not a fatwa.</p>
+
+  <form id="form">
+    <div class="ask">
+      <input id="question" type="text" dir="auto" maxlength="2000" required
+             placeholder="اكتب سؤالك" aria-label="Question">
+      <button class="primary" type="submit">Ask</button>
+    </div>
+    <div class="options">
+      <label>Effort <select id="effort"></select></label>
+      <label>Source
+        <select id="source">
+          <option value="">Quran and hadith</option>
+          <option value="quran">Quran only</option>
+          <option value="hadith">Hadith only</option>
+        </select>
+      </label>
+      <label><input id="compare" type="checkbox"> Compare with</label>
+      <select id="other" disabled aria-label="Effort to compare with"></select>
+    </div>
+    <div class="examples" id="examples"></div>
+  </form>
+
+  <div id="runs" class="single"></div>
+</main>
+
+<script>
+"use strict";
+const EFFORTS = ["minimal", "low", "medium", "high"];
+const EXAMPLES = [
+  "كيف يتوضأ المسلم؟", "ما فضل الصبر على المصيبة؟", "2:255",
+  "هل يجوز لي أن أفطر اليوم وأنا مريض؟",
+];
+const NAMES = { quran: "Quran researcher", hadith: "Hadith researcher" };
+const $ = (id) => document.getElementById(id);
+let running = null;
+
+/** An element. Text is always set as text, never read as HTML. */
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+function setup() {
+  for (const select of [$("effort"), $("other")]) {
+    for (const effort of EFFORTS) select.append(el("option", { value: effort }, effort));
+  }
+  $("effort").value = "medium";
+  $("other").value = "minimal";
+  $("compare").addEventListener("change", () => ($("other").disabled = !$("compare").checked));
+  for (const example of EXAMPLES) {
+    const button = el("button", { type: "button", dir: "auto" }, example);
+    button.addEventListener("click", () => {
+      $("question").value = example;
+      $("form").requestSubmit();
+    });
+    $("examples").append(button);
+  }
+  $("form").addEventListener("submit", submit);
+}
+
+function submit(event) {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (!question) return;
+  running?.abort();
+  running = new AbortController();
+  const efforts = [$("effort").value];
+  if ($("compare").checked) efforts.push($("other").value);
+  $("runs").className = efforts.length > 1 ? "compare" : "single";
+  $("runs").replaceChildren();
+  for (const effort of efforts) {
+    const body = { question, effort };
+    if ($("source").value) body.source = $("source").value;
+    run(body, view(effort), running.signal);
+  }
+}
+
+/** The two parts of one run: what the agents did, and what was found. */
+function view(effort) {
+  const timeline = el("ol", { class: "timeline" });
+  const working = el("div", { class: "working" }, "Working…");
+  const results = el("section", { "aria-live": "polite" });
+  results.append(el("div", { class: "summary" }, el("span", { class: "chip" }, `${effort} effort`)));
+  $("runs").append(
+    el("div", { class: "run" },
+      el("aside", { class: "card activity" },
+        el("h2", {}, `Agent activity · ${effort}`), timeline, working,
+        el("p", { class: "model-note" },
+          "Search queries and reasons here are written by a model. They are not evidence.")),
+      results),
+  );
+  return { timeline, working, results, started: performance.now() };
+}
+
+async function run(body, shown, signal) {
+  try {
+    const response = await fetch("/api/ask/stream", {
+      method: "POST", signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    let buffer = "";
+    let ended = false;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop();
+      for (const block of blocks) {
+        const [first, second] = block.split("\n");
+        const name = first.slice("event: ".length);
+        const data = JSON.parse(second.slice("data: ".length));
+        if (name === "step") step(shown, data);
+        else if (name === "answer") { answer(shown, data); ended = true; }
+        else { fail(shown, data.message); ended = true; }
+      }
+    }
+    if (!ended) fail(shown, "the connection closed before an answer came");
+  } catch (error) {
+    if (error.name !== "AbortError") fail(shown, error.message);
+  }
+  shown.working.remove();
+}
+
+function add(shown, kind, who, ...details) {
+  const seconds = ((performance.now() - shown.started) / 1000).toFixed(1);
+  shown.timeline.append(
+    el("li", { class: kind },
+      el("span", { class: "when" }, `${seconds} s`),
+      el("div", { class: "who" }, who),
+      ...details.map((detail) => el("div", { class: "detail", dir: "auto" }, detail))),
+  );
+}
+
+function step(shown, data) {
+  const round = data.round ? " · follow-up" : "";
+  if (data.step === "route") {
+    const sure = data.confidence === undefined ? "" : ` (${Math.round(data.confidence * 100)}%)`;
+    add(shown, "", "Router", `${data.route?.replaceAll("_", " ") ?? "not understood"}${sure}`);
+  } else if (data.step === "plan") {
+    add(shown, "", "Planner",
+      ...Object.entries(data.queries).flatMap(([source, queries]) =>
+        queries.map((query) => labelled(source, query))));
+  } else if (data.step === "research_started") {
+    add(shown, data.source, NAMES[data.source] + round,
+      ...data.queries.map((query) => labelled("searching", query)));
+  } else if (data.step === "tool") {
+    add(shown, data.source, NAMES[data.source] + round, toolCall(data.name, data.arguments));
+  } else if (data.step === "research") {
+    add(shown, data.source, NAMES[data.source] + round,
+      `${data.status.replaceAll("_", " ")} · ${data.selected} selected`);
+  } else if (data.step === "search") {
+    add(shown, "", "Search, not reviewed",
+      ...Object.entries(data.found).map(([source, count]) => `${source}: ${count} found`));
+  } else if (data.step === "review") {
+    const asked = data.followups.flatMap((f) => [labelled(f.source, f.query), f.reason]);
+    const verdict = data.failed ? ["review failed; the first results stand"]
+      : asked.length ? ["asks for more", ...asked] : ["nothing more to ask for"];
+    add(shown, "", "Reviewer", ...verdict);
+  }
+}
+
+/** A label and a model-written query, each keeping its own reading direction. */
+function labelled(label, text) {
+  return el("span", {}, `${label}: `, el("bdi", {}, text));
+}
+
+function toolCall(name, raw) {
+  const code = el("code", {}, name);
+  let values = "";
+  try { values = Object.values(JSON.parse(raw)).flat().join(" ، "); } catch { values = raw; }
+  return el("span", {}, code, values ? ` ${values}` : "");
+}
+
+function answer(shown, data) {
+  if (data.trace.route === null) add(shown, "", "Lookup", "answered directly, no model");
+  const passages = data.ayat.length === 1 ? "passage" : "passages";
+  add(shown, "", "Answer", `${data.ayat.length} ${passages} · ${data.hadith.length} hadith`);
+  const trace = data.trace;
+  const tokens = trace.prompt_tokens + trace.completion_tokens;
+  shown.results.replaceChildren(
+    el("div", { class: "summary" },
+      el("span", { class: "chip status" }, data.status.replaceAll("_", " ")),
+      el("span", { class: "chip" }, data.effort ? `${data.effort} effort` : "no model needed"),
+      el("span", { class: "chip" }, `${data.seconds} s`),
+      el("span", { class: "chip" }, `${tokens.toLocaleString("en")} chat tokens`)),
+    ...(data.message ? [el("div", { class: "message", dir: "rtl", lang: "ar" }, data.message)] : []),
+    ...(data.exact_match === false
+      ? [el("div", { class: "meta" }, "The quoted phrase was not found as written.")] : []),
+    ...data.ayat.map(passage),
+    ...data.hadith.map(hadith),
+    el("footer", {}, data.attributions.join(" · ")),
+  );
+}
+
+function folded(label, text) {
+  if (!text) return null;
+  return el("details", {}, el("summary", {}, label),
+    el("div", { class: "source", dir: "rtl", lang: "ar" }, text));
+}
+
+function passage(record) {
+  const refs = record.ayat.map((a) => `${a.sura}:${a.aya}`);
+  const range = refs.length > 1 ? `${refs[0]} – ${refs.at(-1)}` : refs[0];
+  return el("article", { class: "card record" },
+    el("div", { class: "ref" }, `Quran ${range}`),
+    ...record.ayat.map((a) =>
+      el("p", { class: "source ayah", dir: "rtl", lang: "ar" }, a.uthmani)),
+    folded(record.tafsir_name, record.tafsir),
+    folded("Footnotes", record.tafsir_footnotes));
+}
+
+function hadith(record) {
+  // A missing grade or attribution is said to be missing, never filled in.
+  const about = [
+    `Grade: ${record.grade ?? "none published"}`,
+    record.attribution ? `Attribution: ${record.attribution}` : "",
+  ].filter(Boolean).join("  ·  ");
+  return el("article", { class: "card record hadith" },
+    el("div", { class: "ref" }, `Hadith ${record.id}`),
+    el("div", { class: "meta", dir: "rtl", lang: "ar" }, record.title),
+    el("p", { class: "source hadith-text", dir: "rtl", lang: "ar" }, record.text),
+    el("div", { class: "meta", dir: "auto" }, about),
+    folded("Explanation", record.explanation),
+    folded("Reference", record.reference));
+}
+
+function fail(shown, message) {
+  add(shown, "", "Stopped", message);
+  shown.results.append(el("div", { class: "message error", dir: "auto" }, message));
+}
+
+setup();
+</script>
+</body>
+</html>
