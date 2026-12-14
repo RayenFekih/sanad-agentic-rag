@@ -100,7 +100,7 @@ embeds everything again, even for the same model.
 Then start OpenSearch (needs Docker; it listens on this machine only) and build the indexes:
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
 uv run sanad-agentic-rag index --probe   # one long document, no indexing
 uv run sanad-agentic-rag index           # embed what is missing, then build the search index
 uv run sanad-agentic-rag index --load    # rebuild the index from the cache, no API calls

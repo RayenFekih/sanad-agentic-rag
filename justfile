@@ -22,9 +22,9 @@ fmt:
 test:
     uv run pytest
 
-# Start OpenSearch.
+# Start OpenSearch and wait until it answers.
 up:
-    docker compose up -d
+    docker compose up -d --wait
 
 down:
     docker compose down

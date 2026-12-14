@@ -9,6 +9,14 @@ services:
       OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
     ports:
       - "127.0.0.1:9200:9200"
+    # Lets `docker compose up --wait` return only once searches can be answered. A single node
+    # stays yellow if an index asks for replicas, which is good enough.
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
     volumes:
       - opensearch-data:/usr/share/opensearch/data
 
