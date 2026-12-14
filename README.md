@@ -171,6 +171,35 @@ answer: the program reads the chosen records from the database.
 | `greeting` | A greeting, thanks, or what can you do | A fixed message |
 | `injection` | An attempt to change or reveal the system's instructions | A fixed message. The whole message is refused |
 
+### Effort
+
+One setting decides how much of this runs, in the spirit of Azure AI Search's retrieval reasoning
+effort. Set it with `SANAD_EFFORT`, or per question.
+
+| | `minimal` | `low` | `medium` (default) | `high` |
+|---|---|---|---|---|
+| Router | yes | yes | yes | yes |
+| Planner queries per source, your question included | 1 | 1 | 3 | 5 |
+| Results per search | 5 | 5 | 5 | 10 |
+| Researcher agents | none | pick from the first results | up to 4 tools each | up to 6 tools each |
+| Research tokens | none | 20,000 | 40,000 | 80,000 |
+| Reviewer | none | off | 1 round, 2 follow-ups | 2 rounds, 3 follow-ups |
+
+- **`minimal`** calls no chat model: each source is searched once, hadith are put in grade order,
+  and `message` says the results were not reviewed. It cannot tell that nothing is relevant.
+- A setting you give yourself beats the level, and so does your own `top_k`.
+- The router runs at every level, so what is refused does not depend on effort. A reference or an
+  exact phrase never needs a model.
+- These values are starting points, not measured optima. Only `medium` has been evaluated.
+
+```bash
+uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟" --effort low
+```
+
+```python
+answer("كيف يتوضأ المسلم؟", effort="high").effort  # what ran
+```
+
 ### The researchers
 
 | Tool | What it does |
@@ -199,7 +228,8 @@ answer: the program reads the chosen records from the database.
 
 ### Limits on the researchers
 
-Enforced in code, and changed in `.env` (see [.env.example](.env.example)):
+Enforced in code, and changed in `.env` (see [.env.example](.env.example)). The defaults are
+those of `medium` effort:
 
 | Setting | Default | Limits |
 |---|---|---|
@@ -308,6 +338,7 @@ uv run sanad-agentic-rag eval-routes          # estimate calls and tokens; sends
 uv run sanad-agentic-rag eval-routes --run    # check the router and write the report
 uv run sanad-agentic-rag eval-answers         # estimate calls and tokens; sends nothing
 uv run sanad-agentic-rag eval-answers --run   # ask every kept question and write the report
+uv run sanad-agentic-rag eval-answers --effort low --run   # writes answers_report_low.md
 ```
 
 - **Router:** [eval/routes_report.md](eval/routes_report.md) checks the router on 67 labelled cases

@@ -10,6 +10,7 @@ from statistics import median
 from sanad_agentic_rag.models import (
     Answer,
     AnswerStatus,
+    Effort,
     HadithResult,
     QuranResult,
     Record,
@@ -47,7 +48,12 @@ def _table(rows: Iterable[tuple[str, str]]) -> list[str]:
     return ["| Measure | Value |", "|---|---|", *(f"| {name} | {value} |" for name, value in rows)]
 
 
-def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
+def report(
+    outcomes: list[Outcome],
+    model: str,
+    errors: dict[str, str],
+    effort: Effort = Effort.MEDIUM,
+) -> str:
     called = [o for o in outcomes if o.answer.turns]
     first_try = sum(not o.answer.retries and o.answer.status != "failed" for o in called)
     failed = sum(o.answer.status is AnswerStatus.FAILED for o in called)
@@ -90,11 +96,16 @@ def report(outcomes: list[Outcome], model: str, errors: dict[str, str]) -> str:
     def typical(group: list[Outcome]) -> str:
         return f"{median(o.seconds for o in group):.1f}" if group else "n/a"
 
-    times = sorted(o.seconds for o in called)
+    # At minimal effort no model is called, but the questions that were searched still take time.
+    minimal = effort is Effort.MINIMAL
+    timed = [o for o in outcomes if o.answer.mode] if minimal else called
+    times = sorted(o.seconds for o in timed)
+    asked = "no chat model" if minimal else f"Model: `{model}`"
     lines = [
         "# Answering evaluation",
         "",
-        f"Model: `{model}`. Questions: {len(outcomes)}, of which {len(called)} called the model.",
+        f"Effort: `{effort}`, {asked}. Questions: {len(outcomes)}, of which {len(called)}"
+        " called the model.",
         "",
         "Only the records each question was written from count as expected, and the pool was never"
         " judged, so precision here is a lower bound. None of this measures religious correctness.",

@@ -33,6 +33,7 @@ from sanad_agentic_rag.ingest.validate import validate_hadith, validate_quran
 from sanad_agentic_rag.models import (
     Answer,
     Dataset,
+    Effort,
     SearchResults,
     SourceStamp,
     SourceType,
@@ -65,6 +66,14 @@ from sanad_agentic_rag.search.query import Searcher, search
 from sanad_agentic_rag.store import Store
 
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
+
+
+def _effort_argument(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--effort",
+        choices=[effort.value for effort in Effort],
+        help="how much of the workflow runs; default: SANAD_EFFORT or medium",
+    )
 
 
 def _search_arguments(command: argparse.ArgumentParser) -> None:
@@ -143,15 +152,21 @@ def _parser() -> argparse.ArgumentParser:
         help="tiny calls to check the chat model (strict JSON, tools) and the router",
     )
     _search_arguments(asking)
+    _effort_argument(asking)
 
     scoring = commands.add_parser(
         "eval-answers",
         help="score answering on the test set; without --run, only estimate and send nothing",
     )
     scoring.add_argument("--run", action="store_true", help="send the questions to both APIs")
+    _effort_argument(scoring)
     scoring.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     scoring.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
-    scoring.add_argument("--report", type=Path, default=Path("eval/answers_report.md"))
+    scoring.add_argument(
+        "--report",
+        type=Path,
+        help="default: eval/answers_report.md, or answers_report_<effort>.md away from medium",
+    )
     scoring.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
 
     routing = commands.add_parser(
@@ -243,23 +258,37 @@ def run_eval_answers(args: argparse.Namespace) -> int:
         )
         expected = {q["id"]: answers.expected_status(q) for q in questions}
 
+        level = settings.at(args.effort or settings.effort)
+        if args.report is None:
+            suffix = "" if level.effort is Effort.MEDIUM else f"_{level.effort}"
+            args.report = Path(f"eval/answers_report{suffix}.md")
+
+        if not args.run and level.effort is Effort.MINIMAL:
+            print(f"{len(questions)} questions at minimal effort")
+            print("  router and search only: no chat calls")
+            print(f"  query embeddings: at most {len(questions)}; cached ones are not sent again")
+            print("nothing was sent; add --run to send")
+            return 0
+
         if not args.run:
             # Averages per document; a long hadith has several parts, so this runs a little low.
             average = sum(
                 sum(count_tokens(d.text) for d in documents) / len(documents)
                 for documents in (quran, hadith)
             )
-            sources, queries = len(SourceType), settings.plan_max_queries
-            first = count_tokens(prompts.RESEARCH_RULES) + average * settings.search_top_k * queries
-            per_question = count_tokens(prompts.PLAN_SYSTEM) + sources * first
-            embeddings = sources * (queries + settings.max_tool_calls) * len(questions)
-            turns = sources * (settings.max_tool_calls + 1)
-            print(f"{len(questions)} questions to {settings.chat_model}")
-            print(f"  chat calls per question: 1 planner, {sources} to {turns} researcher turns")
-            if settings.review_enabled and settings.review_max_rounds:
+            sources, queries = len(SourceType), level.plan_max_queries
+            first = count_tokens(prompts.RESEARCH_RULES) + average * level.search_top_k * queries
+            planners = int(queries > 1)
+            per_question = planners * count_tokens(prompts.PLAN_SYSTEM) + sources * first
+            embeddings = sources * (queries + level.max_tool_calls) * len(questions)
+            turns = sources * (level.max_tool_calls + 1)
+            span = f"{sources} to {turns}" if turns > sources else str(sources)
+            print(f"{len(questions)} questions to {level.chat_model} at {level.effort} effort")
+            print(f"  chat calls per question: {planners} planner, {span} researcher turns")
+            if level.review_enabled and level.review_max_rounds:
                 print(
-                    f"  plus 1 review, and up to {settings.review_max_rounds} round(s) of "
-                    f"{settings.review_max_followups} follow-up researcher(s) when it asks"
+                    f"  plus 1 review, and up to {level.review_max_rounds} round(s) of "
+                    f"{level.review_max_followups} follow-up researcher(s) when it asks"
                 )
             print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
             tokens = per_question * len(questions)
@@ -286,7 +315,7 @@ def run_eval_answers(args: argparse.Namespace) -> int:
             for number, question in enumerate(questions, 1):
                 started = time.perf_counter()
                 try:
-                    got = answerer.answer(question["question"])
+                    got = answerer.answer(question["question"], effort=level.effort)
                 # The router raises the last two. One bad call must not lose a long, paid run.
                 except (OpenAIError, httpx.HTTPError, ValueError) as error:
                     errors[question["id"]] = type(error).__name__
@@ -306,7 +335,7 @@ def run_eval_answers(args: argparse.Namespace) -> int:
                     )
                 )
                 print(f"  {number} of {len(questions)}", flush=True)
-        text = answers.report(outcomes, settings.chat_model, errors)
+        text = answers.report(outcomes, level.chat_model, errors, level.effort)
         args.report.write_text(text, encoding="utf-8", newline="\n")
     except (
         ValueError,
@@ -383,9 +412,17 @@ def run_search(args: argparse.Namespace) -> int:
             return run_probe(settings)
         if not args.query:
             raise ValueError("give a question")
-        run = answer if args.command == "ask" else search
+        run, extra = search, {}
+        if args.command == "ask":
+            run, extra = answer, {"effort": args.effort}
         found = run(
-            args.query, args.source, args.category, args.grade, args.top_k, settings=settings
+            args.query,
+            args.source,
+            args.category,
+            args.grade,
+            args.top_k,
+            settings=settings,
+            **extra,
         )
     except NotFoundError as error:
         # From OpenSearch: the index is missing. A chat API's own "not found" is an OpenAIError.
@@ -447,6 +484,8 @@ def show(found: SearchResults | Answer) -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     if isinstance(found, Answer):
         print(f"status: {found.status}")
+        if found.effort:
+            print(f"effort: {found.effort}")
         if found.route:
             print(f"route: {found.route} (confidence {found.route_confidence:.2f})")
         for source, queries in found.plan.items():

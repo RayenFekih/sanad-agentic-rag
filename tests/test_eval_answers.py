@@ -1,7 +1,7 @@
 import pytest
 
 from sanad_agentic_rag.evaluation.answers import Outcome, expected_status, report
-from sanad_agentic_rag.models import Answer, FollowUp, HadithResult, Review, SourceRef
+from sanad_agentic_rag.models import Answer, Effort, FollowUp, HadithResult, Review, SourceRef
 
 SOURCE = SourceRef(dataset="hadith", attribution="a", version="1", retrieved="unknown")
 
@@ -86,3 +86,14 @@ def test_report_counts_what_the_reviewer_asked_for_and_what_it_added():
     assert "| Expected records found only by a follow-up | 1 |" in text
     assert "| ...and selected | 1 |" in text
     assert "| Reviewer tokens | 40 |" in text
+
+
+def test_report_names_the_level_and_times_a_run_without_a_chat_model():
+    searched = outcome("a", "answered", "answered", relevant=[1], selected=[1])
+    searched = searched.model_copy(
+        update={"answer": searched.answer.model_copy(update={"turns": 0})}
+    )
+    text = report([searched], "m", {}, Effort.MINIMAL)
+    assert "Effort: `minimal`, no chat model." in text
+    assert "| Median seconds, search included | 1.0 |" in text
+    assert "Effort: `medium`, Model: `m`." in report([searched], "m", {})
