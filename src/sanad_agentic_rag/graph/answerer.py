@@ -1,6 +1,6 @@
 """The entry point: run one question through the graph."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph.build import graph
@@ -59,6 +59,36 @@ class Answerer:
 
         `effort` defaults to the configured level. A `top_k` of your own beats the level's.
         """
+        state = self._start(query, sources, categories, grades, top_k, effort)
+        return graph.invoke(state, context=self._context)["answer"]
+
+    def stream(
+        self,
+        query: str,
+        sources: Sequence[SourceType] | None = None,
+        categories: Sequence[int] | None = None,
+        grades: Sequence[str] | None = None,
+        top_k: int | None = None,
+        effort: Effort | None = None,
+    ) -> Iterator[dict]:
+        """The same run as `answer`, step by step as it happens.
+
+        Each step is a dict with a `step` name. The last is `{"step": "answer", "answer": Answer}`.
+        No step before it carries source text. Queries and reasons in the steps were written by a
+        model: they show what is being searched and are not evidence.
+        """
+        state = self._start(query, sources, categories, grades, top_k, effort)
+        for mode, data in graph.stream(
+            state, context=self._context, stream_mode=["updates", "custom"]
+        ):
+            if mode == "custom":
+                yield data
+                continue
+            for node, update in data.items():
+                if step := _step(node, update or {}):
+                    yield step
+
+    def _start(self, query, sources, categories, grades, top_k, effort) -> State:
         level = self._settings.at(effort or self._settings.effort)
         filters = {
             "sources": sources,
@@ -66,8 +96,36 @@ class Answerer:
             "grades": grades,
             "top_k": top_k or level.search_top_k,
         }
-        state: State = {"query": query, "filters": filters, "effort": level.effort}
-        return graph.invoke(state, context=self._context)["answer"]
+        return {"query": query, "filters": filters, "effort": level.effort}
+
+
+def _step(node: str, update: dict) -> dict | None:
+    """What a finished node is worth telling a watcher, if anything."""
+    if node == "route":
+        return {"step": "route", "route": update["route"], "confidence": update["confidence"]}
+    if node == "planner":
+        return {"step": "plan", "queries": update["plan"]}
+    if node in ("quran_researcher", "hadith_researcher"):
+        [found] = update["findings"]
+        return {
+            "step": "research",
+            "source": found.source,
+            "round": found.round,
+            "status": found.status,
+            "selected": len(found.selected),
+        }
+    if node == "quick_search":
+        return {"step": "search", "found": {f.source: len(f.selected) for f in update["findings"]}}
+    if node == "reviewer" and update.get("reviewed"):
+        return {
+            "step": "review",
+            "enough": update["review_enough"],
+            "failed": update["review_failed"],
+            "followups": [f.model_dump(mode="json") for f in update["pending"]],
+        }
+    if node == "assemble":
+        return {"step": "answer", "answer": update["answer"]}
+    return None
 
 
 def answer(

@@ -21,8 +21,8 @@ reliability on sensitive material.
   [HadeethEnc.com](https://hadeethenc.com). HadeethEnc is a curated selection, not the complete
   hadith collections.
 - **Language:** Arabic first.
-- **Consumption:** a Python library and an [MCP server](#using-it-from-other-agents-mcp), with a
-  REST layer later.
+- **Consumption:** a Python library, an [MCP server](#using-it-from-other-agents-mcp) and a
+  [REST API](#using-it-over-http).
 
 ## Principles
 
@@ -367,6 +367,39 @@ With Claude Code:
 - `search` and the lookups skip the router: they do not check what was asked.
 - The server asks the calling agent to quote records verbatim and not to present them as a ruling.
   That is a request, not a guarantee. What the calling agent writes is its own.
+
+## Using it over HTTP
+
+```bash
+just up
+just serve          # or: uv run --extra serve sanad-agentic-rag serve --port 8000
+```
+
+| Request | What it does |
+|---|---|
+| `POST /api/ask` | The whole workflow. Body: `question`, and optionally `effort`, `source`, `top_k` |
+| `POST /api/ask/stream` | The same, as server-sent events: a `step` for each thing that happens, then `answer` or `error` |
+| `GET /api/search?query=&source=&top_k=` | Search results, not reviewed. No router |
+| `GET /api/ayah/{sura}/{aya}`, `GET /api/hadith/{id}` | One record |
+| `GET /api/health` | Whether the server and the search index answer |
+
+Interactive documentation is at `http://127.0.0.1:8000/docs`.
+
+```bash
+curl -N http://127.0.0.1:8000/api/ask/stream -H "content-type: application/json" \
+  -d '{"question": "ما فضل الصبر؟", "effort": "medium"}'
+```
+
+- An `ask` reply has the records as stored, their attributions, and apart from them a `trace`: the
+  route, the searches planned, the tools run, the reviewer's requests and the token counts. **Queries
+  and reasons in the trace and in the steps are written by a model. They are not evidence.**
+- No step before `answer` carries source text.
+- The same calls are in the library: `Answerer.stream(...)` yields the steps.
+
+**This server is for your own machine.** It has no accounts, no rate limits and no spending limit,
+and every question costs API calls. It listens on `127.0.0.1` only, refuses other host names and
+requests made by other web sites, and limits a question to 2,000 characters. Do not put it behind a
+public address or a proxy.
 
 ## Evaluating answers
 

@@ -25,7 +25,8 @@ KEYWORD_FIELDS = ("text", "text.stemmed", "text.trigram")
 
 
 def connect(url: str) -> OpenSearch:
-    return OpenSearch(url, timeout=60, max_retries=3, retry_on_timeout=True)
+    # The researchers search at once, and a server answers several questions at once.
+    return OpenSearch(url, timeout=60, max_retries=3, retry_on_timeout=True, pool_maxsize=20)
 
 
 def index_name(variant: str, prefix: str = "sanad") -> str:

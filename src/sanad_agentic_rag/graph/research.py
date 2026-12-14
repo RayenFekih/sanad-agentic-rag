@@ -4,7 +4,7 @@ The plan holds search queries only. A researcher searches with its tools and end
 a status and labels. Neither writes an answer. The limits are enforced here, not by the prompts.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
@@ -125,6 +125,7 @@ def research(
     token_budget: int,
     reason: str = "",
     round: int = 0,
+    on_tool: Callable[[ToolUse], None] | None = None,
 ) -> Findings:
     """Search the planned queries, then let the model use its tools until it submits.
 
@@ -189,7 +190,10 @@ def research(
                 rejected = True
                 messages.append(tool_message(call, prompts.NOT_AVAILABLE))
             else:
+                before = len(used)
                 messages.append(tool_message(call, _run(box, call, source, used, settings)))
+                if on_tool and len(used) > before:
+                    on_tool(used[-1])
         retries += rejected
     return findings(AnswerStatus.FAILED, [])
 

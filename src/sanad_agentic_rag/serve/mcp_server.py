@@ -6,18 +6,22 @@ workflow. `search` and the lookups use no chat model and no router.
 
 from typing import Annotated, Any
 
-import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from openai import OpenAIError
-from opensearchpy import OpenSearchException
 from pydantic import Field
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph.answerer import Answerer
 from sanad_agentic_rag.models import Effort, SourceType
 from sanad_agentic_rag.search.query import Searcher
-from sanad_agentic_rag.serve.views import MAX_QUESTION, answer_view, hadith_view, search_view
+from sanad_agentic_rag.serve.views import (
+    FAILURES,
+    MAX_QUESTION,
+    answer_view,
+    explain,
+    hadith_view,
+    search_view,
+)
 
 INSTRUCTIONS = """\
 Grounded retrieval over the Quran (with al-Muyassar tafsir) and hadith from HadeethEnc. Texts are
@@ -38,12 +42,8 @@ def _call(function, *args, **kwargs):
     """Run a library call, turning its failures into messages that are safe to send back."""
     try:
         return function(*args, **kwargs)
-    except OpenSearchException:
-        raise ToolError("the search index did not answer; is OpenSearch running?") from None
-    except (OpenAIError, httpx.HTTPError) as error:
-        raise ToolError(f"a model API call failed ({type(error).__name__})") from None
-    except ValueError as error:
-        raise ToolError(str(error)[:200]) from None
+    except FAILURES as error:
+        raise ToolError(explain(error)[1]) from None
 
 
 def build_server(answerer: Answerer, searcher: Searcher) -> MCPServer:

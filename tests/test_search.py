@@ -1,6 +1,7 @@
 """Reference and phrase lookups need no services. Hybrid needs SANAD_TEST_OPENSEARCH_URL."""
 
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -129,3 +130,13 @@ def test_hybrid_returns_stored_text_and_a_missed_phrase_says_so(db, tmp_path):
             assert missed.ayat == missed.hadith == []
     finally:
         client.indices.delete(index=NAME, params={"ignore_unavailable": "true"})
+
+
+def test_the_store_closes_the_connections_of_threads_that_have_ended(tmp_path):
+    with Store(tmp_path / "s.db") as store:
+        for _ in range(20):
+            worker = threading.Thread(target=lambda: store.get_hadith(1))
+            worker.start()
+            worker.join()
+        # The main thread's, and the last worker's until another one opens.
+        assert len(store._connections) == 2

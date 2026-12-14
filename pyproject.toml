@@ -27,6 +27,10 @@ quran-detect = [
 mcp = [
     "mcp>=2.3.0",
 ]
+serve = [
+    "fastapi>=0.168.0",
+    "uvicorn>=0.56.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
@@ -34,9 +38,11 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.168.0",
     "ipykernel>=7.4.0",
     "langgraph-cli[inmem]>=0.5.0",
     "mcp>=2.3.0",
     "pytest>=9.2.0",
     "ruff>=0.16.6",
+    "uvicorn>=0.56.0",
 ]

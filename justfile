@@ -69,3 +69,7 @@ diagram:
 # Check the router on labelled cases. Estimate first; add --run to send.
 eval-routes *flags:
     {{cli}} eval-routes {{flags}}
+
+# The REST API, on this machine only.
+serve *flags:
+    {{cli}} serve {{flags}}

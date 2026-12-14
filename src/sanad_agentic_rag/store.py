@@ -64,28 +64,37 @@ _HADITH_COLUMNS = (
 
 
 class Store:
-    """Safe to read from several threads: each thread gets its own connection."""
+    """Safe to read from several threads: each thread gets its own connection.
+
+    The connection of a thread that has ended is closed when another is opened, so a long-running
+    server, which sees new threads on every question, does not collect them.
+    """
 
     def __init__(self, path: Path | str) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
-        self._connections: list[sqlite3.Connection] = []
+        self._connections: dict[threading.Thread, sqlite3.Connection] = {}
+        self._lock = threading.Lock()
         self._db.executescript(_SCHEMA)
 
     @property
     def _db(self) -> sqlite3.Connection:
         if not hasattr(self._local, "db"):
-            # Only `close` touches a connection from another thread.
+            # Another thread touches a connection only to close it.
             db = sqlite3.connect(self._path, check_same_thread=False)
             db.row_factory = sqlite3.Row
             self._local.db = db
-            self._connections.append(db)
+            with self._lock:
+                for thread in [t for t in self._connections if not t.is_alive()]:
+                    self._connections.pop(thread).close()
+                self._connections[threading.current_thread()] = db
         return self._local.db
 
     def close(self) -> None:
-        for db in self._connections:
-            db.close()
+        with self._lock:
+            for db in self._connections.values():
+                db.close()
 
     def __enter__(self) -> "Store":
         return self

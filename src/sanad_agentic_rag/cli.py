@@ -115,6 +115,9 @@ def _parser() -> argparse.ArgumentParser:
         "mcp", help="serve ask, search and lookups to other agents over MCP (stdio)"
     )
 
+    serving = commands.add_parser("serve", help="serve the REST API on this machine only")
+    serving.add_argument("--port", type=int, default=8000)
+
     review = commands.add_parser("review", help="review the retrieval test set in the browser")
     review.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     review.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
@@ -417,6 +420,23 @@ def run_mcp() -> int:
         mcp_server.run()
     except (ValueError, OSError, sqlite3.Error) as error:
         print(f"mcp failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def run_serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn  # noqa: F401  -- fail before anything is opened
+
+        from sanad_agentic_rag.serve import api
+    except ImportError:
+        print("serve needs its extra: uv sync --extra serve", file=sys.stderr)
+        return 1
+    try:
+        print(f"http://{api.HOST}:{args.port}  (Ctrl+C to stop)")
+        api.run(args.port)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(f"serve failed: {error}", file=sys.stderr)
         return 1
     return 0
 
@@ -726,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "mcp":
         return run_mcp()
+    if args.command == "serve":
+        return run_serve(args)
     if args.command == "review":
         return serve_review(args)
     if args.command == "eval-answers":

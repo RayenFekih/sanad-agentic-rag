@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Annotated, TypedDict
 
+from langgraph.config import get_stream_writer
 from langgraph.runtime import Runtime
 from langgraph.types import Send
 
@@ -43,6 +44,7 @@ from sanad_agentic_rag.models import (
     SearchMode,
     SearchResults,
     SourceType,
+    ToolUse,
 )
 from sanad_agentic_rag.search.query import Searcher, is_quoted
 
@@ -268,7 +270,15 @@ def researcher(task: Task, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
     settings = context.settings_for(task["effort"])
     given = {name: value for name, value in task.items() if name != "effort"}
-    found = research(context.agent, context.searcher, settings, **given)
+    # Read by `Answerer.stream`; nothing listens in an ordinary run.
+    write = get_stream_writer()
+    run = {"source": task["source"], "round": task["round"]}
+    write({"step": "research_started", **run, "queries": task["queries"]})
+
+    def on_tool(use: ToolUse) -> None:
+        write({"step": "tool", **run, "name": use.name, "arguments": use.arguments})
+
+    found = research(context.agent, context.searcher, settings, **given, on_tool=on_tool)
     return {"findings": [found]}
 
 
