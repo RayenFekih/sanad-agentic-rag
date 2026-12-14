@@ -382,8 +382,11 @@ the records: Uthmani ayat, tafsir, and hadith with their grade, attribution and 
 with** runs the same question at a second effort level, side by side, with time and tokens. The page
 is one file with no build step, loads nothing from elsewhere, and shows every text as text.
 
-The ayat are drawn with whichever Quran font you have installed (`KFGQPC HAFS Uthmanic Script`,
-`Amiri Quran`, `Scheherazade New`), and otherwise with your system's Arabic font. None is bundled.
+The Uthmani text is in the King Fahd Complex Hafs encoding, which writes the mushaf's open
+tanween with code points that ordinary fonts draw as other marks. The page therefore ships its own
+font, **Sanad Quran**: Scheherazade New with those three code points pointed at the right shapes
+([how it is built](src/sanad_agentic_rag/serve/fonts/build.py)). The text itself is untouched. If you
+show these ayat in your own interface, you need a font that handles this encoding.
 
 ## Using it over HTTP
 
@@ -459,6 +462,10 @@ The OpenSearch tests run when `SANAD_TEST_OPENSEARCH_URL` is set, as it is in CI
 - Modern-spelling Quran text: **[Tanzil Project](https://tanzil.net)**, Creative Commons
   Attribution 3.0. The text may not be changed. Its copyright notice is stored in the database
   next to the text, and updates are listed at [tanzil.net/updates](https://tanzil.net/updates/).
+
+The demo page's font is a modified version of
+[Scheherazade New](https://software.sil.org/scheherazade/) by SIL Global, under the
+[SIL Open Font License 1.1](src/sanad_agentic_rag/serve/fonts/OFL.txt).
 
 ## Development
 

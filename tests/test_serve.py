@@ -253,3 +253,13 @@ def test_the_demo_page_loads_nothing_from_elsewhere_and_reads_no_text_as_html():
     page = response.text
     for forbidden in ("http://", "https://", "innerHTML", "outerHTML", "insertAdjacentHTML"):
         assert forbidden not in page
+
+
+def test_the_demo_page_gets_its_quran_font_from_this_server():
+    api = client()
+    page = api.get("/")
+    assert 'url("/fonts/SanadQuran.woff2")' in page.text
+    assert "font-src 'self'" in page.headers["content-security-policy"]
+    font = api.get("/fonts/SanadQuran.woff2")
+    assert font.headers["content-type"] == "font/woff2"
+    assert font.content.startswith(b"wOF2")
