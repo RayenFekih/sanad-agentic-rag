@@ -21,8 +21,10 @@ reliability on sensitive material.
   [HadeethEnc.com](https://hadeethenc.com). HadeethEnc is a curated selection, not the complete
   hadith collections.
 - **Language:** Arabic first.
-- **Consumption:** a Python library, an [MCP server](#using-it-from-other-agents-mcp) and a
-  [REST API](#using-it-over-http).
+- **Consumption:** [a Python library, an MCP server and a REST API](#using-it-from-other-projects),
+  with a demo page. Everything runs on your own machine.
+- **Not yet:** accounts, rate and spending limits, and defences against prompt injection beyond the
+  router. Those come next, and until then it is not ready to be exposed.
 
 ## Principles
 
@@ -191,7 +193,18 @@ effort. Set it with `SANAD_EFFORT`, or per question.
 - A setting you give yourself beats the level, and so does your own `top_k`.
 - The router runs at every level, so what is refused does not depend on effort. A reference or an
   exact phrase never needs a model.
-- These values are starting points, not measured optima. Only `medium` has been evaluated.
+- These values are starting points, not measured optima. `high` has not been evaluated.
+
+One run of each other level on the 95 test questions ([what it does and does not show](eval/README.md)):
+
+| | `minimal` | `low` | `medium` |
+|---|---|---|---|
+| Expected record selected (of 82 answerable) | 59 | 59 | 66 |
+| Records per question | 9.5 | 3.2 | 4.7 |
+| Chat tokens per question | 0 | 3,459 | 12,193 |
+| Median seconds | 1.7 | 3.6 | 15.3 |
+
+A single run moves by several questions, so read the gaps as rough.
 
 ```bash
 uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟" --effort low
@@ -332,6 +345,16 @@ result.review  # what the reviewer decided and the follow-ups it asked for, or N
   situation phrased as a question. The `injection` route is a first layer, not full protection:
   a cleverly worded attempt can pass. The status is not a ruling or a guarantee.
 
+## Using it from other projects
+
+| From | Use | Good for |
+|---|---|---|
+| Python | `answer()`, `Answerer`, `Searcher` | Your own application, in the same process |
+| Another agent | [the MCP server](#using-it-from-other-agents-mcp) | Grounded lookups as tools |
+| Any language | [the REST API](#using-it-over-http) | A service on the same machine |
+
+All three return stored records with their attributions. None returns a model-written answer.
+
 ## Using it from other agents (MCP)
 
 An [MCP](https://modelcontextprotocol.io) server gives other agents grounded, referenced records.
@@ -430,9 +453,11 @@ uv run sanad-agentic-rag eval-routes          # estimate calls and tokens; sends
 uv run sanad-agentic-rag eval-routes --run    # check the router and write the report
 uv run sanad-agentic-rag eval-answers         # estimate calls and tokens; sends nothing
 uv run sanad-agentic-rag eval-answers --run   # ask every kept question and write the report
-uv run sanad-agentic-rag eval-answers --effort low --run   # writes answers_report_low.md
+uv run sanad-agentic-rag eval-answers --effort minimal low medium --run   # compares the levels
 ```
 
+- **Overview:** [eval/README.md](eval/README.md) ties the reports together and says what each does
+  not show.
 - **Router:** [eval/routes_report.md](eval/routes_report.md) checks the router on 67 labelled cases
   ([eval/routes.jsonl](eval/routes.jsonl), 20 of them held out while its prompt was last changed)
   and on every question of the retrieval test set. It is a

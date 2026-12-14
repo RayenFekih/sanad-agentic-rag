@@ -13,7 +13,7 @@ import httpx
 from openai import OpenAIError
 from opensearchpy import NotFoundError, OpenSearchException
 
-from sanad_agentic_rag.config import Settings
+from sanad_agentic_rag.config import PRESETS, Settings
 from sanad_agentic_rag.evaluation import answers, benchmark, routes
 from sanad_agentic_rag.evaluation.review import Review, make_server
 from sanad_agentic_rag.graph import prompts
@@ -68,11 +68,13 @@ from sanad_agentic_rag.store import Store
 _QURAN = (Dataset.QURAN_UTHMANI, Dataset.QURAN_SIMPLE, Dataset.TAFSIR_MUYASSAR)
 
 
-def _effort_argument(command: argparse.ArgumentParser) -> None:
+def _effort_argument(command: argparse.ArgumentParser, several: bool = False) -> None:
     command.add_argument(
         "--effort",
+        nargs="+" if several else None,
         choices=[effort.value for effort in Effort],
-        help="how much of the workflow runs; default: SANAD_EFFORT or medium",
+        help="how much of the workflow runs; default: SANAD_EFFORT or medium"
+        + (". Give several to compare them" if several else ""),
     )
 
 
@@ -166,13 +168,19 @@ def _parser() -> argparse.ArgumentParser:
         help="score answering on the test set; without --run, only estimate and send nothing",
     )
     scoring.add_argument("--run", action="store_true", help="send the questions to both APIs")
-    _effort_argument(scoring)
+    _effort_argument(scoring, several=True)
     scoring.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     scoring.add_argument("--judgments", type=Path, default=Path("eval/judgments.jsonl"))
     scoring.add_argument(
         "--report",
         type=Path,
         help="default: eval/answers_report.md, or answers_report_<effort>.md away from medium",
+    )
+    scoring.add_argument(
+        "--comparison",
+        type=Path,
+        default=Path("eval/effort_report.md"),
+        help="the table written when several levels are given",
     )
     scoring.add_argument("--db", type=Path, help="default: SANAD_DATABASE_PATH or data/sanad.db")
 
@@ -248,6 +256,38 @@ def run_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _estimate_answers(level: Settings, quran: list, hadith: list, questions: int) -> None:
+    """What answering the test set at one level would send, roughly."""
+    if level.effort is Effort.MINIMAL:
+        print(f"{questions} questions at minimal effort")
+        print("  router and search only: no chat calls")
+        print(f"  query embeddings: at most {questions}; cached ones are not sent again")
+        return
+    # Averages per document; a long hadith has several parts, so this runs a little low.
+    average = sum(
+        sum(count_tokens(d.text) for d in documents) / len(documents)
+        for documents in (quran, hadith)
+    )
+    sources, queries = len(SourceType), level.plan_max_queries
+    first = count_tokens(prompts.RESEARCH_RULES) + average * level.search_top_k * queries
+    planners = int(queries > 1)
+    per_question = planners * count_tokens(prompts.PLAN_SYSTEM) + sources * first
+    embeddings = sources * (queries + level.max_tool_calls) * questions
+    turns = sources * (level.max_tool_calls + 1)
+    span = f"{sources} to {turns}" if turns > sources else str(sources)
+    print(f"{questions} questions to {level.chat_model} at {level.effort} effort")
+    print(f"  chat calls per question: {planners} planner, {span} researcher turns")
+    if level.review_enabled and level.review_max_rounds:
+        print(
+            f"  plus 1 review, and up to {level.review_max_rounds} round(s) of "
+            f"{level.review_max_followups} follow-up researcher(s) when it asks"
+        )
+    print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
+    print(f"  prompt tokens of the first turns, roughly: {per_question * questions:,.0f}")
+    print("  overlapping results lower this and further turns raise it")
+    print("  completion tokens depend on the model and are not estimated")
+
+
 def run_eval_answers(args: argparse.Namespace) -> int:
     try:
         settings = Settings()
@@ -265,43 +305,15 @@ def run_eval_answers(args: argparse.Namespace) -> int:
         )
         expected = {q["id"]: answers.expected_status(q) for q in questions}
 
-        level = settings.at(args.effort or settings.effort)
-        if args.report is None:
-            suffix = "" if level.effort is Effort.MEDIUM else f"_{level.effort}"
-            args.report = Path(f"eval/answers_report{suffix}.md")
-
-        if not args.run and level.effort is Effort.MINIMAL:
-            print(f"{len(questions)} questions at minimal effort")
-            print("  router and search only: no chat calls")
-            print(f"  query embeddings: at most {len(questions)}; cached ones are not sent again")
-            print("nothing was sent; add --run to send")
-            return 0
+        # Each level once, in the order given.
+        efforts = dict.fromkeys(args.effort or [settings.effort])
+        levels = [settings.at(effort) for effort in efforts]
+        if args.report and len(levels) > 1:
+            raise ValueError("--report names one file; leave it out to compare levels")
 
         if not args.run:
-            # Averages per document; a long hadith has several parts, so this runs a little low.
-            average = sum(
-                sum(count_tokens(d.text) for d in documents) / len(documents)
-                for documents in (quran, hadith)
-            )
-            sources, queries = len(SourceType), level.plan_max_queries
-            first = count_tokens(prompts.RESEARCH_RULES) + average * level.search_top_k * queries
-            planners = int(queries > 1)
-            per_question = planners * count_tokens(prompts.PLAN_SYSTEM) + sources * first
-            embeddings = sources * (queries + level.max_tool_calls) * len(questions)
-            turns = sources * (level.max_tool_calls + 1)
-            span = f"{sources} to {turns}" if turns > sources else str(sources)
-            print(f"{len(questions)} questions to {level.chat_model} at {level.effort} effort")
-            print(f"  chat calls per question: {planners} planner, {span} researcher turns")
-            if level.review_enabled and level.review_max_rounds:
-                print(
-                    f"  plus 1 review, and up to {level.review_max_rounds} round(s) of "
-                    f"{level.review_max_followups} follow-up researcher(s) when it asks"
-                )
-            print(f"  query embeddings: at most {embeddings}; cached ones are not sent again")
-            tokens = per_question * len(questions)
-            print(f"  prompt tokens of the first turns, roughly: {tokens:,.0f}")
-            print("  overlapping results lower this and further turns raise it")
-            print("  completion tokens depend on the model and are not estimated")
+            for level in levels:
+                _estimate_answers(level, quran, hadith, len(questions))
             print("nothing was sent; add --run to send")
             return 0
 
@@ -310,7 +322,7 @@ def run_eval_answers(args: argparse.Namespace) -> int:
         endpoint = settings.embedding_base_url
         send = openai_send(endpoint, settings.embedding_api_key.get_secret_value())
 
-        outcomes, errors, in_a_row = [], {}, 0
+        runs = {}
         # Test questions are not private, so their vectors are cached, unlike a user's queries.
         with (
             VectorCache(settings.embedding_cache_path) as cache,
@@ -319,31 +331,46 @@ def run_eval_answers(args: argparse.Namespace) -> int:
                 searcher=Searcher(settings, send=cached_send(cache, endpoint, send)),
             ) as answerer,
         ):
-            for number, question in enumerate(questions, 1):
-                started = time.perf_counter()
-                try:
-                    got = answerer.answer(question["question"], effort=level.effort)
-                # The router raises the last two. One bad call must not lose a long, paid run.
-                except (OpenAIError, httpx.HTTPError, ValueError) as error:
-                    errors[question["id"]] = type(error).__name__
-                    in_a_row += 1
-                    if in_a_row == 3:
-                        raise
-                    continue
-                in_a_row = 0
-                outcomes.append(
-                    answers.Outcome(
-                        question_id=question["id"],
-                        level=question["level"],
-                        expected=expected[question["id"]],
-                        relevant=relevant[question["id"]],
-                        answer=got,
-                        seconds=time.perf_counter() - started,
+            for level in levels:
+                print(f"{level.effort} effort")
+                outcomes, errors, in_a_row = [], {}, 0
+                for number, question in enumerate(questions, 1):
+                    started = time.perf_counter()
+                    try:
+                        got = answerer.answer(question["question"], effort=level.effort)
+                    # The router raises the last two. One bad call must not lose a long, paid run.
+                    except (OpenAIError, httpx.HTTPError, ValueError) as error:
+                        errors[question["id"]] = type(error).__name__
+                        in_a_row += 1
+                        if in_a_row == 3:
+                            raise
+                        continue
+                    in_a_row = 0
+                    outcomes.append(
+                        answers.Outcome(
+                            question_id=question["id"],
+                            level=question["level"],
+                            expected=expected[question["id"]],
+                            relevant=relevant[question["id"]],
+                            answer=got,
+                            seconds=time.perf_counter() - started,
+                        )
                     )
-                )
-                print(f"  {number} of {len(questions)}", flush=True)
-        text = answers.report(outcomes, level.chat_model, errors, level.effort)
-        args.report.write_text(text, encoding="utf-8", newline="\n")
+                    print(f"  {number} of {len(questions)}", flush=True)
+                suffix = "" if level.effort is Effort.MEDIUM else f"_{level.effort}"
+                path = args.report or Path(f"eval/answers_report{suffix}.md")
+                text = answers.report(outcomes, level.chat_model, errors, level.effort)
+                path.write_text(text, encoding="utf-8", newline="\n")
+                print(f"  wrote {path}")
+                # Written after each level, so a later failure keeps what was paid for.
+                runs[level.effort] = (outcomes, errors)
+                if len(levels) > 1:
+                    preset = {key for values in PRESETS.values() for key in values}
+                    text = answers.comparison(
+                        runs, settings.chat_model, preset & settings.model_fields_set
+                    )
+                    args.comparison.write_text(text, encoding="utf-8", newline="\n")
+                    print(f"  wrote {args.comparison}")
     except (
         ValueError,
         OSError,
@@ -354,7 +381,6 @@ def run_eval_answers(args: argparse.Namespace) -> int:
     ) as error:
         print(f"eval-answers failed: {error}", file=sys.stderr)
         return 1
-    print(f"report: {args.report}")
     return 0
 
 

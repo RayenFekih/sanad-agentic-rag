@@ -1,6 +1,6 @@
 import pytest
 
-from sanad_agentic_rag.evaluation.answers import Outcome, expected_status, report
+from sanad_agentic_rag.evaluation.answers import Outcome, comparison, expected_status, report
 from sanad_agentic_rag.models import Answer, Effort, FollowUp, HadithResult, Review, SourceRef
 
 SOURCE = SourceRef(dataset="hadith", attribution="a", version="1", retrieved="unknown")
@@ -97,3 +97,26 @@ def test_report_names_the_level_and_times_a_run_without_a_chat_model():
     assert "Effort: `minimal`, no chat model." in text
     assert "| Median seconds, search included | 1.0 |" in text
     assert "Effort: `medium`, Model: `m`." in report([searched], "m", {})
+
+
+def test_comparison_puts_the_levels_side_by_side():
+    runs = {
+        Effort.LOW: ([outcome("a", "answered", "answered", relevant=[1], selected=[1])], {}),
+        Effort.MEDIUM: (
+            [
+                outcome("a", "answered", "answered", relevant=[1], selected=[1, 2]),
+                outcome("b", "ruling_requested", "ruling_requested"),
+            ],
+            {"c": "Timeout"},
+        ),
+    }
+    text = comparison(runs, "m")
+    assert "| Measure | `low` | `medium` |" in text
+    assert "| Records per question | 1.0 | 2.0 |" in text
+    assert "| Selected records that were expected | 100.0% (1/1) | 50.0% (1/2) |" in text
+    assert "| Refused or ruled on as expected | n/a | 100.0% (1/1) |" in text
+    assert "| API errors (not scored) | 0 | 1 |" in text
+    assert "Set by hand" not in text
+    assert "Set by hand, so the same at every level: `search_top_k`." in comparison(
+        runs, "m", ["search_top_k"]
+    )
