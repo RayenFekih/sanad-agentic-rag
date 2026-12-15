@@ -6,13 +6,18 @@
 
 Frames are rendered in an installed browser (Edge by default), which shapes Arabic correctly.
 Nothing here quotes a source: the answer shows references only. `--still FILE` writes only the
-full diagram, as a PNG.
+full diagram, as a PNG. `--demo FILE` takes the demo page's screenshot against a fake server that
+plays a few steps and then waits: no data, no API calls.
 """
 
 import argparse
 import io
+import json
+import threading
+import time
 from dataclasses import dataclass, field
 from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from PIL import Image
@@ -254,11 +259,99 @@ def timeline() -> list[tuple[State, int]]:
     return frames
 
 
+SERVE = Path(__file__).parent.parent / "src" / "sanad_agentic_rag" / "serve"
+PLAYED = [
+    (1.1, "step", {"step": "route", "route": "search", "confidence": 0.73}),
+    (
+        2.8,
+        "step",
+        {
+            "step": "plan",
+            "queries": {
+                "quran": [QUESTION, "صفة الوضوء"],
+                "hadith": [QUESTION, "كيفية الوضوء"],
+            },
+        },
+    ),
+    (
+        0,
+        "step",
+        {
+            "step": "research_started",
+            "source": "quran",
+            "round": 0,
+            "queries": [QUESTION, "صفة الوضوء"],
+        },
+    ),
+    (
+        0,
+        "step",
+        {
+            "step": "research_started",
+            "source": "hadith",
+            "round": 0,
+            "queries": [QUESTION, "كيفية الوضوء"],
+        },
+    ),
+]
+
+
+class FakeServer(BaseHTTPRequestHandler):
+    """The demo page, and a stream that plays a few steps and then waits."""
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        files = {
+            "/": ("ui.html", "text/html"),
+            "/fonts/SanadQuran.woff2": ("fonts/SanadQuran.woff2", "font/woff2"),
+        }
+        name, kind = files.get(self.path, (None, None))
+        body = (SERVE / name).read_bytes() if name else b""
+        self.send_response(200 if name else 404)
+        self.send_header("content-type", kind or "text/plain")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("content-length", 0)))
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        for wait, name, data in PLAYED:
+            time.sleep(wait)
+            self.wfile.write(
+                f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+            )
+            self.wfile.flush()
+        time.sleep(30)
+
+
+def demo(output: Path, browser_name: str) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=browser_name)
+        page = browser.new_page(viewport={"width": 1200, "height": 790})
+        page.goto(f"http://127.0.0.1:{server.server_port}/")
+        page.fill("#question", QUESTION)
+        page.click("button.primary")
+        page.wait_for_timeout(4500)
+        page.screenshot(path=output)
+        browser.close()
+    server.shutdown()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="msedge", help="msedge or chrome")
     parser.add_argument("--still", type=Path, help="write only the full diagram, as a PNG")
+    parser.add_argument("--demo", type=Path, help="write only the demo page's screenshot")
     args = parser.parse_args()
+    if args.demo:
+        demo(args.demo, args.browser)
+        return
     frames = [(State(), 0)] if args.still else timeline()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.browser)

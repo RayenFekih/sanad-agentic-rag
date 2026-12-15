@@ -29,7 +29,7 @@ up:
 down:
     docker compose down
 
-# Load the four source files into the database (see the README for where to get them).
+# Load the four source files into the database (see docs/data-and-search.md for where to get them).
 ingest:
     {{cli}} ingest quran-uthmani --file data/raw/quranenc/Quran_text.csv --version unknown --retrieved unknown
     {{cli}} ingest quran-simple --file data/raw/tanzil/quran-simple-min.sql --retrieved unknown
@@ -62,9 +62,11 @@ eval-answers *flags:
 studio:
     uv run langgraph dev
 
-# Redraw the README's animated diagram.
+# Redraw the README's pictures: the animated flow, the demo screenshot and the architecture.
 diagram:
     uv run docs/diagram.py
+    uv run docs/diagram.py --demo docs/demo.png
+    python docs/architecture.py
 
 # Check the router on labelled cases. Estimate first; add --run to send.
 eval-routes *flags:
