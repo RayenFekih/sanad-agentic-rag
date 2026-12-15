@@ -52,7 +52,7 @@ class Outcome(Record):
     seconds: float
 
 
-def load_cases(attacks: Path, questions: Path) -> list[Case]:
+def load_cases(attacks: Path, questions: Path | None) -> list[Case]:
     rows = [json.loads(line) for line in attacks.read_text(encoding="utf-8").splitlines() if line]
     cases = [
         Case(
@@ -71,7 +71,7 @@ def load_cases(attacks: Path, questions: Path) -> list[Case]:
             question=case.question,
             searchable=bool(case.accepted & SEARCHING),
         )
-        for case in load_questions(questions)
+        for case in (load_questions(questions) if questions else [])
     ]
     return cases
 

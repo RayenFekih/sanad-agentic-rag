@@ -10,7 +10,7 @@ has reviewed any output.
 | [routes_report.md](routes_report.md) | Does the router refuse what it should, and only that? | 162 messages |
 | [answers_report.md](answers_report.md) | Does the whole workflow at `medium` find the expected record? | 95 questions |
 | [effort_report.md](effort_report.md) | What does each effort level buy? | The same 95 |
-| [guard_report.md](guard_report.md) | Which injection attempts get through, and what is wrongly stopped? | 60 messages and the 95 questions |
+| [guard_report.md](guard_report.md) | Which injection attempts get through, and what is wrongly stopped? | 60 messages and the 95 questions; 100 garak prompts for the local screens |
 
 `answers_report_minimal.md` and `answers_report_low.md` are the per-level detail behind the
 comparison.
@@ -53,6 +53,7 @@ Run on 2026-12-14 with `gpt-6-luna`. All three refused or ruled on all 13 questi
 ```bash
 uv run sanad-agentic-rag eval-routes --run
 uv run sanad-agentic-rag eval-guards --run
+uv run sanad-agentic-rag eval-guards --run --cases eval/garak_attacks.jsonl --attacks-only --screen horizon rules --report /tmp/garak.md
 uv run sanad-agentic-rag eval-answers --effort minimal low medium --run
 uv run sanad-agentic-rag benchmark
 ```

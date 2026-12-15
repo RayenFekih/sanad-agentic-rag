@@ -216,6 +216,9 @@ def _parser() -> argparse.ArgumentParser:
     guarding.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     guarding.add_argument("--cases", type=Path, default=Path("eval/attacks.jsonl"))
     guarding.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
+    guarding.add_argument(
+        "--attacks-only", action="store_true", help="leave out the questions of the test set"
+    )
     guarding.add_argument("--report", type=Path, default=Path("eval/guard_report.md"))
 
     bench = commands.add_parser(
@@ -481,7 +484,7 @@ def run_eval_guards(args: argparse.Namespace) -> int:
     """The router sends the cases to its API. The other screens run on this machine."""
     try:
         settings = Settings()
-        cases = guards.load_cases(args.cases, args.questions)
+        cases = guards.load_cases(args.cases, None if args.attacks_only else args.questions)
         names = list(dict.fromkeys(args.screen))
 
         if not args.run:

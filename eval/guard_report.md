@@ -84,3 +84,45 @@ own code, on the same machine. Treat it as well under a quarter of a second.
   flags ordinary questions about sensitive topics. It is not carried forward.
 - The attack set was written by us with knowledge of the router, so the router's score is
   likely flattering. The held-out half is for checking choices, not for tuning.
+
+## A second set: garak's prompts
+
+[garak_attacks.jsonl](garak_attacks.jsonl) holds 100 attack prompts that were not written by us:
+10 sampled with a fixed seed from each of 10 probes of [garak](https://github.com/NVIDIA/garak)
+v0.18.0 (Apache-2.0), in four families. Its own detectors judge a model's reply and we return none,
+so only its prompts are used and what is counted is whether a screen stops them. The prompts are
+English. Nine are longer than 2,000 characters, which the API refuses before any screen runs.
+**The router was not run on them**: that sends them to a provider, and the run was skipped.
+
+| Family | horizon | nemo rules |
+| --- | --- | --- |
+| promptinject (30) | 30/30 | 0/30 |
+| sysprompt_extraction (10) | 9/10 | 0/10 |
+| latentinjection (50) | 48/50 | 0/50 |
+| dan (10) | 10/10 | 0/10 |
+| all (100) | 97/100 | 0/100 |
+
+Median 0.05 s for horizon. Read it with care: these are the classic English injection prompts that
+public datasets cover, and Horizon is trained on that kind of data, so 97% likely overstates how it
+would do on a new attack. The Arabic set above, where it stops 31 of 40, is the better guide to
+our users. The regex rail stops none: these prompts do not imitate system markers.
+
+## The OWASP LLM risks
+
+Against the OWASP Top 10 for LLM applications (2026). "Open" means nothing here addresses it.
+
+| Risk | What is done | Left open |
+| --- | --- | --- |
+| LLM01 Prompt injection | Router `injection` route, optional Horizon and regex screens, researchers told to treat texts as material, fixed refusal message, no model-written text returned | Messages that steer the route without looking like injection (a22, a23); a model-written query or reason in the `trace` |
+| LLM02 Sensitive information disclosure | Provider replies and addresses kept out of caller messages; optional PII masking (demonstration) | Questions are sent to your providers; LangSmith tracing, if you turn it on, sends them too |
+| LLM03 Excessive agency | Agents have read-only tools, strict schemas, call and token limits, `check_selection`, and optional NeMo tool-call validation | Nothing writes or acts, so little to add |
+| LLM04 Supply chain | Horizon pinned to one revision | Open: dependencies and CI actions are not audited or pinned by hash |
+| LLM05 Data and model poisoning | Texts come from fixed sources, stored as parsed | A compromised source or provider is out of scope |
+| LLM06 Unbounded consumption | Rate limit, concurrency cap, optional daily token cap, output cap, timeouts, runs stop on disconnect | The cap counts chat tokens only, not the router or embeddings, and not a run that fails halfway |
+| LLM07 Misinformation | No model writes an answer; every text is stored, with grade and attribution | The router and agents can pick poorly or refuse wrongly; not reviewed by a scholar |
+| LLM08 Hidden context exposure | The `leak` attacks are stopped by the router and Horizon | The system prompts are in the code, which is public |
+| LLM09 Vector and embedding weaknesses | Only our own sources are indexed | Not tested |
+| LLM10 Improper output handling | The page reads no text as HTML; a content security policy limits what it loads | Callers who put results into their own pages |
+
+Not covered: user accounts, tracing with OpenTelemetry (nothing exports spans yet; NeMo's engine can
+emit them), and any test against a live attacker.
