@@ -201,7 +201,7 @@ def _parser() -> argparse.ArgumentParser:
     guarding.add_argument(
         "--screen",
         nargs="+",
-        choices=["router", "horizon", "qwen"],
+        choices=["router", "horizon", "rules", "qwen"],
         default=["router"],
         help="router sends the cases to its API; the others run on this machine",
     )
@@ -495,6 +495,8 @@ def run_eval_guards(args: argparse.Namespace) -> int:
                 screen = guards.router_screen(settings_router(settings), settings.router_model)
             elif name == "horizon":
                 label, screen = "horizon", guards.horizon_screen()
+            elif name == "rules":
+                label, screen = "nemo rules", guards.rules_screen()
             else:
                 label, screen = "qwen3guard", guards.qwen_screen(args.ollama_url)
             runs[label], errors[label] = _run_screen(screen, cases, name)

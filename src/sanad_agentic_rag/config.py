@@ -100,6 +100,16 @@ class Settings(BaseSettings):
     sent to it."""
     router_api_key: SecretStr | None = None
     router_model: str = "jev-latest"
+    guard_horizon: bool = False
+    """Screen each message with a small classifier run on this machine's CPU before the router.
+    Needs the extra `guard-detector`; the model, about 675 MB, downloads on first use."""
+    guard_rules: bool = False
+    """NeMo Guardrails rails that need no model: text that imitates a system message is stopped,
+    and an agent's tool calls are checked against the tools it was offered. Needs the extra
+    `guard`."""
+    guard_pii: bool = False
+    """Mask emails and phone numbers in a question before any provider sees it. A
+    demonstration. Needs the extra `guard-pii` and the spaCy model `en_core_web_lg` (425 MB)."""
 
     def at(self, effort: Effort) -> "Settings":
         """These settings at an effort level.

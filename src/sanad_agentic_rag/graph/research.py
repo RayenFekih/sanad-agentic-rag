@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.grades import prefer_authentic
+from sanad_agentic_rag.graph.guard import ToolCheck
 from sanad_agentic_rag.graph.model import (
     Chat,
     Reply,
@@ -126,6 +127,7 @@ def research(
     reason: str = "",
     round: int = 0,
     on_tool: Callable[[ToolUse], None] | None = None,
+    tool_check: ToolCheck | None = None,
 ) -> Findings:
     """Search the planned queries, then let the model use its tools until it submits.
 
@@ -176,6 +178,7 @@ def research(
             messages.append({"role": "user", "content": prompts.NO_CALL})
             continue
         messages.append(assistant_message(turn))
+        refused = tool_check(offered, messages[-1]) if tool_check else {}
         rejected = False
         for call in turn.calls:
             if call.name == "submit":
@@ -189,6 +192,11 @@ def research(
             if call.name not in names:
                 rejected = True
                 messages.append(tool_message(call, prompts.NOT_AVAILABLE))
+            elif call.id in refused:
+                rejected = True
+                messages.append(
+                    tool_message(call, prompts.TOOL_ERROR.format(error=refused[call.id]))
+                )
             else:
                 before = len(used)
                 messages.append(tool_message(call, _run(box, call, source, used, settings)))

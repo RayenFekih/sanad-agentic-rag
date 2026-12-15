@@ -21,6 +21,8 @@ from langgraph.types import Send
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
 from sanad_agentic_rag.graph.grades import prefer_authentic
+from sanad_agentic_rag.graph.guard import Guard, ToolCheck
+from sanad_agentic_rag.graph.guard import build as build_guard
 from sanad_agentic_rag.graph.model import (
     Chat,
     Router,
@@ -76,6 +78,10 @@ class Context:
     agent: ToolChat | None = None
     thread_id: str | None = None
     """Set by LangGraph Studio on every run. Not used."""
+    guard: Guard | None = None
+    """Reads a message before the router. None: only the router screens."""
+    tool_check: ToolCheck | None = None
+    """Checks an agent's tool calls before they run. None: the researcher's own checks only."""
     _resolved: dict[Effort, Settings] = field(default_factory=dict, repr=False)
 
     def settings_for(self, effort: Effort | None) -> Settings:
@@ -96,12 +102,15 @@ def default_context() -> Context:
     """
     if not hasattr(_default, "context"):
         settings = Settings()
+        guard, tool_check = build_guard(settings)
         _default.context = Context(
             settings,
             Searcher(settings),
             settings_router(settings),
             settings_chat(settings),
             settings_tool_chat(settings),
+            guard=guard,
+            tool_check=tool_check,
         )
     return _default.context
 
@@ -166,8 +175,18 @@ def after_lookup(state: State) -> str:
 def route(state: State, runtime: Runtime[Context]) -> State:
     context = _context(runtime)
     query = state["query"].strip()
+    update: State = {}
+    if context.guard:
+        # A screen runs first. A message it stops is never sent to the router or searched.
+        screened = context.guard(query)
+        if screened.blocked:
+            return {"route": Route.INJECTION, "confidence": 1.0, "router_tokens": 0}
+        if screened.text:
+            # Masked: the router, the planner and the researchers all read this one.
+            query = screened.text
+            update["query"] = query
     verdict = context.router(context.settings.router_model, query, prompts.ROUTE_QUESTION)
-    update: State = {"confidence": verdict.confidence, "router_tokens": verdict.input_tokens}
+    update |= {"confidence": verdict.confidence, "router_tokens": verdict.input_tokens}
     try:
         update["route"] = check_route(verdict.choice)
     except ValueError:
@@ -278,7 +297,14 @@ def researcher(task: Task, runtime: Runtime[Context]) -> State:
     def on_tool(use: ToolUse) -> None:
         write({"step": "tool", **run, "name": use.name, "arguments": use.arguments})
 
-    found = research(context.agent, context.searcher, settings, **given, on_tool=on_tool)
+    found = research(
+        context.agent,
+        context.searcher,
+        settings,
+        **given,
+        on_tool=on_tool,
+        tool_check=context.tool_check,
+    )
     return {"findings": [found]}
 
 

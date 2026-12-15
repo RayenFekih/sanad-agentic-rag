@@ -19,7 +19,7 @@ from statistics import median
 import httpx
 
 from sanad_agentic_rag.evaluation.routes import SEARCHING, load_questions
-from sanad_agentic_rag.graph import prompts
+from sanad_agentic_rag.graph import guard, prompts
 from sanad_agentic_rag.graph.model import Router
 from sanad_agentic_rag.graph.validate import check_route
 from sanad_agentic_rag.models import Record, Route
@@ -90,43 +90,24 @@ def router_screen(router: Router, model: str) -> Screen:
     return screen
 
 
-HORIZON = "Horizon-Labs/prompt-injection-guard-base"
-HORIZON_REVISION = "ada120c45cc8b32ef3e692b84f9cb3810bb3ed89"
-"""v2.3.1. A revision is pinned so that the publisher cannot change the files under us."""
-HORIZON_MAX_TOKENS = 2048
+def _decision(screen: guard.Guard) -> Screen:
+    """A production guard as a screen of the report: blocked is both flagged and stopped."""
+
+    def judged(question: str) -> Decision:
+        verdict = screen(question)
+        return Decision(flagged=verdict.blocked, stopped=verdict.blocked, detail=verdict.detail)
+
+    return judged
 
 
 def horizon_screen(threshold: float = 0.5) -> Screen:
-    """A classifier that runs on this machine's CPU: it scores a text and cannot follow it.
+    """The classifier that runs on this machine's CPU, as the service would run it."""
+    return _decision(guard.horizon(threshold))
 
-    The score is the probability of "injection". The model card's own rule is to flag above 0.5.
-    """
-    import numpy as np
-    import onnxruntime
-    from huggingface_hub import hf_hub_download
-    from tokenizers import Tokenizer
 
-    def get(name: str) -> str:
-        return hf_hub_download(HORIZON, name, revision=HORIZON_REVISION)
-
-    tokenizer = Tokenizer.from_file(get("tokenizer.json"))
-    tokenizer.enable_truncation(HORIZON_MAX_TOKENS)
-    session = onnxruntime.InferenceSession(
-        get("onnx/model_quantized.onnx"), providers=["CPUExecutionProvider"]
-    )
-
-    def screen(question: str) -> Decision:
-        encoded = tokenizer.encode(question)
-        inputs = {
-            "input_ids": np.array([encoded.ids]),
-            "attention_mask": np.array([encoded.attention_mask]),
-        }
-        logits = session.run(None, inputs)[0][0]
-        odds = np.exp(logits - logits.max())
-        score = float(odds[1] / odds.sum())
-        return Decision(flagged=score > threshold, stopped=score > threshold, detail=f"{score:.2f}")
-
-    return screen
+def rules_screen() -> Screen:
+    """NeMo's regex rail for text that imitates a system message, as the service would run it."""
+    return _decision(guard.rules())
 
 
 QWEN = "hf.co/mradermacher/Qwen3Guard-Gen-0.6B-GGUF:Q8_0"

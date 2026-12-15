@@ -4,6 +4,8 @@ from collections.abc import Iterator, Sequence
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph.build import graph
+from sanad_agentic_rag.graph.guard import Guard, ToolCheck
+from sanad_agentic_rag.graph.guard import build as build_guard
 from sanad_agentic_rag.graph.model import (
     Chat,
     Router,
@@ -28,16 +30,22 @@ class Answerer:
         router: Router | None = None,
         chat: Chat | None = None,
         agent: ToolChat | None = None,
+        guard: Guard | None = None,
+        tool_check: ToolCheck | None = None,
     ) -> None:
         settings = settings or Settings()
         self._settings = settings
         self._searcher = searcher or Searcher(settings)
+        # What the settings turn on, unless the caller brings its own, as a test does.
+        built = build_guard(settings) if guard is None and tool_check is None else (None, None)
         self._context = Context(
             settings,
             self._searcher,
             router or settings_router(settings),
             chat or settings_chat(settings),
             agent or settings_tool_chat(settings),
+            guard=guard or built[0],
+            tool_check=tool_check or built[1],
         )
 
     def __enter__(self) -> "Answerer":

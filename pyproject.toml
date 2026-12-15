@@ -34,17 +34,20 @@ serve = [
 guard = [
     "nemoguardrails>=0.25,<0.26",
 ]
+guard-detector = [
+    "huggingface-hub>=2.7.0",
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.23.3",
+]
+guard-pii = [
+    "nemoguardrails[sdd]>=0.25,<0.26",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-bakeoff = [
-    "huggingface-hub>=2.7.0",
-    "onnxruntime>=1.32.0",
-    "tokenizers>=0.23.3",
-]
 dev = [
     "fastapi>=0.168.0",
     "ipykernel>=7.4.0",
