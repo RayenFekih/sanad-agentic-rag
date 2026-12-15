@@ -8,7 +8,17 @@ projects can reuse it for grounded, referenced retrieval: agents search and choo
 and **no model writes an answer**. Every text returned is copied from the stored sources, with its
 reference, grade and attribution, or is a fixed message.
 
-![Architecture: callers reach a Python library, an MCP server or a REST API with access limits; optional guards and the Jev router screen each message; LangGraph agents search OpenSearch and SQLite; model providers are external APIs you choose.](docs/architecture.svg)
+## How a question is answered
+
+<p align="center">
+  <img src="docs/flow.gif" width="720" alt="A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, a reviewer may ask for one more search, code checks the picks, and the answer is built from stored records.">
+</p>
+
+A reference like `2:255` or a quoted phrase is looked up directly with no model. Anything else goes
+through the router, which picks one of eight routes: search, a general ruling question, or a fixed
+refusal (personal ruling, out of scope, writing request, distress, greeting, injection). An
+**effort** setting (`minimal`, `low`, `medium`, `high`) decides how much runs. Details, the effort
+table and every limit are in [Asking](docs/asking.md).
 
 ## What you get
 
@@ -34,6 +44,13 @@ reference, grade and attribution, or is a fixed message.
 - **Every claim needs a reference.** When the evidence is not enough, the answer says so.
 - **Gradings are reported, never inferred.**
 
+## Architecture
+
+![Architecture: callers reach a Python library, an MCP server or a REST API with access limits; optional guards and the Jev router screen each message; LangGraph agents search OpenSearch and SQLite; model providers are external APIs you choose.](docs/architecture.svg)
+
+Green boxes are this project, purple ones are optional guards, blue ones hold data, and dashed ones
+are external APIs you choose and bring a key for. The legend under the picture lists the rest.
+
 ## Quick start
 
 You need Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for OpenSearch), and API keys for
@@ -51,16 +68,6 @@ uv run sanad-agentic-rag ask "كيف يتوضأ المسلم؟"
 
 Embedding costs money: `uv run sanad-agentic-rag index --dry-run` shows the estimate and sends
 nothing. [Full setup](docs/data-and-search.md).
-
-## How a question is answered
-
-![A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, a reviewer may ask for one more search, code checks the picks, and the answer is built from stored records.](docs/flow.gif)
-
-A reference like `2:255` or a quoted phrase is looked up directly with no model. Anything else goes
-through the router, which picks one of eight routes: search, a general ruling question, or a fixed
-refusal (personal ruling, out of scope, writing request, distress, greeting, injection). An
-**effort** setting (`minimal`, `low`, `medium`, `high`) decides how much runs. Details, the effort
-table and every limit are in [Asking](docs/asking.md).
 
 ## Use it
 
