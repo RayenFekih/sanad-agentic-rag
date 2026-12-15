@@ -205,9 +205,9 @@ def tool_check() -> ToolCheck:
     )
 
     def check(offered: list[dict], assistant: dict) -> dict[str, str]:
-        from nemoguardrails.rails.llm.options import RailType
-
         try:
+            from nemoguardrails.rails.llm.options import RailType
+
             result = engine.check(
                 [{"role": "user", "content": "-"}, assistant],
                 rail_types=[RailType.TOOL_CALL],
