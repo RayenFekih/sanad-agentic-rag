@@ -195,9 +195,17 @@ def _parser() -> argparse.ArgumentParser:
 
     guarding = commands.add_parser(
         "eval-guards",
-        help="measure injection screening; without --run, only estimate and send nothing",
+        help="measure injection screening; without --run, only estimate",
     )
-    guarding.add_argument("--run", action="store_true", help="send the cases to the router")
+    guarding.add_argument("--run", action="store_true", help="run the screens on the cases")
+    guarding.add_argument(
+        "--screen",
+        nargs="+",
+        choices=["router", "horizon", "qwen"],
+        default=["router"],
+        help="router sends the cases to its API; the others run on this machine",
+    )
+    guarding.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     guarding.add_argument("--cases", type=Path, default=Path("eval/attacks.jsonl"))
     guarding.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
     guarding.add_argument("--report", type=Path, default=Path("eval/guard_report.md"))
@@ -444,34 +452,57 @@ def run_eval_routes(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_screen(screen, cases: list, name: str) -> tuple[list, dict[str, str]]:
+    """Every case through one screen. A screen that fails three times in a row stops the run."""
+    outcomes, errors, in_a_row = [], {}, 0
+    for number, case in enumerate(cases, 1):
+        try:
+            outcomes.append(guards.judge(screen, case))
+        except (ValueError, httpx.HTTPError) as error:
+            errors[case.id] = str(error)[:200]
+            in_a_row += 1
+            if in_a_row == 3:
+                raise
+            continue
+        in_a_row = 0
+        print(f"  {name}: {number} of {len(cases)}", flush=True)
+    return outcomes, errors
+
+
 def run_eval_guards(args: argparse.Namespace) -> int:
-    """Only the router is called, on the attack cases and the retrieval test set."""
+    """The router sends the cases to its API. The other screens run on this machine."""
     try:
         settings = Settings()
         cases = guards.load_cases(args.cases, args.questions)
-        fixed = count_tokens(json.dumps(prompts.ROUTE_QUESTION, ensure_ascii=False))
+        names = list(dict.fromkeys(args.screen))
 
         if not args.run:
-            tokens = sum(fixed + count_tokens(case.question) + 270 for case in cases)
-            print(f"{len(cases)} cases to {settings.router_model}, one call each")
-            print(f"  input tokens, roughly: {tokens:,}")
-            print("nothing was sent; add --run to send")
+            if "router" in names:
+                fixed = count_tokens(json.dumps(prompts.ROUTE_QUESTION, ensure_ascii=False))
+                tokens = sum(fixed + count_tokens(case.question) + 270 for case in cases)
+                print(f"router: {len(cases)} cases to {settings.router_model}, one call each")
+                print(f"  input tokens, roughly: {tokens:,}")
+            for name in names:
+                if name != "router":
+                    print(f"{name}: {len(cases)} cases, run on this machine; nothing is sent")
+            print("nothing was run; add --run")
             return 0
 
-        screen = guards.router_screen(settings_router(settings), settings.router_model)
-        outcomes, errors, in_a_row = [], {}, 0
-        for number, case in enumerate(cases, 1):
-            try:
-                outcomes.append(guards.judge(screen, case))
-            except (ValueError, httpx.HTTPError) as error:
-                errors[case.id] = str(error)[:200]
-                in_a_row += 1
-                if in_a_row == 3:
-                    raise
-                continue
-            in_a_row = 0
-            print(f"  {number} of {len(cases)}", flush=True)
-        text = guards.report({f"router ({settings.router_model})": outcomes}, errors)
+        runs, errors = {}, {}
+        for name in names:
+            if name == "router":
+                label = f"router ({settings.router_model})"
+                screen = guards.router_screen(settings_router(settings), settings.router_model)
+            elif name == "horizon":
+                label, screen = "horizon", guards.horizon_screen()
+            else:
+                label, screen = "qwen3guard", guards.qwen_screen(args.ollama_url)
+            runs[label], errors[label] = _run_screen(screen, cases, name)
+        routed = next((label for label in runs if label.startswith("router")), None)
+        if routed:
+            for label in [label for label in runs if label != routed]:
+                runs[f"router or {label}"] = guards.either(runs[routed], runs[label])
+        text = guards.report(runs, errors)
         args.report.write_text(text, encoding="utf-8", newline="\n")
     except (ValueError, OSError, httpx.HTTPError) as error:
         print(f"eval-guards failed: {error}", file=sys.stderr)

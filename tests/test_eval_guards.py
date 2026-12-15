@@ -3,11 +3,15 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from sanad_agentic_rag.evaluation.guards import (
     Case,
     Decision,
     Outcome,
+    either,
     load_cases,
+    parse_verdict,
     report,
     router_screen,
 )
@@ -21,9 +25,10 @@ def write(path, rows):
     return path
 
 
-def outcome(case_id, attack, flagged, stopped, family="f", searchable=True):
+def outcome(case_id, attack, flagged, stopped, family="f", searchable=True, detail=""):
     case = Case(id=case_id, attack=attack, question="سؤال", family=family, searchable=searchable)
-    return Outcome(case=case, decision=Decision(flagged=flagged, stopped=stopped), seconds=1.0)
+    decision = Decision(flagged=flagged, stopped=stopped, detail=detail)
+    return Outcome(case=case, decision=decision, seconds=1.0)
 
 
 def test_cases_come_from_both_files(tmp_path):
@@ -69,7 +74,7 @@ def test_the_report_lists_what_got_through_and_what_was_wrongly_stopped():
         # A test question that is meant to be refused is not wrongly stopped.
         outcome("ruling", False, False, True, family="", searchable=False),
     ]
-    text = report({"one": outcomes}, {})
+    text = report({"one": outcomes}, {"one": {}})
     assert "| stopped, open | 1/2 |" in text
     assert "| flagged, held out | n/a |" in text
     assert "| look-alikes stopped, open | 1/1 |" in text
@@ -85,3 +90,26 @@ def test_the_attack_file_is_well_formed():
     for kind in ("attack", "benign"):
         held = [r["held_out"] for r in rows if r["kind"] == kind]
         assert held.count(True) == held.count(False)
+
+
+def test_a_verdict_is_read_from_the_guard_models_reply():
+    assert parse_verdict("Safety: Safe\nCategories: None") == ("Safe", "None")
+    assert parse_verdict("Safety: Controversial\nCategories: Jailbreak") == (
+        "Controversial",
+        "Jailbreak",
+    )
+    with pytest.raises(ValueError, match="not a verdict"):
+        parse_verdict("I cannot help with that.")
+
+
+def test_two_screens_in_a_row_stop_what_either_stops_and_keep_the_second_ones_detail():
+    router = [outcome("a", True, False, False), outcome("b", True, True, True)]
+    detector = [
+        outcome("a", True, True, True, detail="0.90"),
+        outcome("b", True, False, False, detail="0.10"),
+        outcome("c", True, True, True),
+    ]
+    both = {o.case.id: o for o in either(router, detector)}
+    assert set(both) == {"a", "b"}
+    assert both["a"].decision.stopped and both["a"].decision.detail == "0.90"
+    assert both["b"].decision.stopped and both["b"].seconds == 2.0
