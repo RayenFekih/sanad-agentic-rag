@@ -8,7 +8,7 @@ from openai import OpenAI
 
 from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph import prompts
-from sanad_agentic_rag.models import FollowUp, Record, SourceType
+from sanad_agentic_rag.models import FollowUp, Record, SourceType, UpstreamError
 
 
 class Reply(Record):
@@ -146,12 +146,15 @@ def review_format() -> dict:
     }
 
 
-def openai_chat(base_url: str, api_key: str) -> Chat:
-    client = OpenAI(base_url=base_url, api_key=api_key)
+def openai_chat(base_url: str, api_key: str, timeout: float = 60, max_tokens: int = 8000) -> Chat:
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
 
     def chat(model: str, messages: list[dict], response_format: dict) -> Reply:
         response = client.chat.completions.create(
-            model=model, messages=messages, response_format=response_format
+            model=model,
+            messages=messages,
+            response_format=response_format,
+            max_completion_tokens=max_tokens,
         )
         choice = response.choices[0]
         usage = response.usage
@@ -165,12 +168,18 @@ def openai_chat(base_url: str, api_key: str) -> Chat:
     return chat
 
 
-def openai_tool_chat(base_url: str, api_key: str) -> ToolChat:
-    client = OpenAI(base_url=base_url, api_key=api_key)
+def openai_tool_chat(
+    base_url: str, api_key: str, timeout: float = 60, max_tokens: int = 8000
+) -> ToolChat:
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
 
     def chat(model: str, messages: list[dict], tools: list[dict]) -> Turn:
         response = client.chat.completions.create(
-            model=model, messages=messages, tools=tools, tool_choice="required"
+            model=model,
+            messages=messages,
+            tools=tools,
+            tool_choice="required",
+            max_completion_tokens=max_tokens,
         )
         choice = response.choices[0]
         usage = response.usage
@@ -212,7 +221,10 @@ def jev_router(base_url: str, api_key: str) -> Router:
         body = {"model": model, "state": state, "questions": {"route": question}}
         response = httpx.post(url, json=body, headers=headers, timeout=30)
         if response.status_code != 200:
-            raise ValueError(f"router API answered {response.status_code}: {response.text[:300]}")
+            raise UpstreamError(
+                f"router API answered {response.status_code}: {response.text[:300]}",
+                f"the router API answered {response.status_code}",
+            )
         data = response.json()
         try:
             answer = data["answers"]["route"]
@@ -223,7 +235,10 @@ def jev_router(base_url: str, api_key: str) -> Router:
                 input_tokens=(data.get("usage") or {}).get("input_tokens", 0),
             )
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"unexpected reply from {url}: {response.text[:300]}") from error
+            raise UpstreamError(
+                f"unexpected reply from {url}: {response.text[:300]}",
+                "the router API sent a reply that was not understood",
+            ) from error
 
     return route
 
@@ -236,7 +251,9 @@ def settings_router(settings: Settings) -> Router:
         if not built:
             key = settings.router_api_key
             if not key:
-                raise ValueError("SANAD_ROUTER_API_KEY is not set")
+                raise UpstreamError(
+                    "SANAD_ROUTER_API_KEY is not set", "the router API is not set up"
+                )
             built.append(jev_router(settings.router_base_url, key.get_secret_value()))
         return built[0](model, state, question)
 
@@ -251,8 +268,15 @@ def settings_chat(settings: Settings) -> Chat:
         if not built:
             key = settings.chat_api_key
             if not key:
-                raise ValueError("SANAD_CHAT_API_KEY is not set")
-            built.append(openai_chat(settings.chat_base_url, key.get_secret_value()))
+                raise UpstreamError("SANAD_CHAT_API_KEY is not set", "the chat API is not set up")
+            built.append(
+                openai_chat(
+                    settings.chat_base_url,
+                    key.get_secret_value(),
+                    settings.chat_timeout,
+                    settings.chat_max_output_tokens,
+                )
+            )
         return built[0](model, messages, response_format)
 
     return chat
@@ -266,8 +290,15 @@ def settings_tool_chat(settings: Settings) -> ToolChat:
         if not built:
             key = settings.chat_api_key
             if not key:
-                raise ValueError("SANAD_CHAT_API_KEY is not set")
-            built.append(openai_tool_chat(settings.chat_base_url, key.get_secret_value()))
+                raise UpstreamError("SANAD_CHAT_API_KEY is not set", "the chat API is not set up")
+            built.append(
+                openai_tool_chat(
+                    settings.chat_base_url,
+                    key.get_secret_value(),
+                    settings.chat_timeout,
+                    settings.chat_max_output_tokens,
+                )
+            )
         return built[0](model, messages, tools)
 
     return chat

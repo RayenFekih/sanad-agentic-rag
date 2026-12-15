@@ -16,6 +16,15 @@ class Dataset(StrEnum):
     HADITH = "hadith"
 
 
+class UpstreamError(ValueError):
+    """A model API failed or was not set up. `str()` says why, for logs and the command line;
+    `public` is all a caller of the service may be told, since the reply can hold addresses."""
+
+    def __init__(self, detail: str, public: str = "a model API call failed") -> None:
+        super().__init__(detail)
+        self.public = public
+
+
 class Record(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 

@@ -879,6 +879,18 @@ wheels = [
 ]
 
 [[package]]
+name = "deprecated"
+version = "3.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/61/46/f6958cdfa8a801fc845e981a8a958dba2e74a386b026a8fd5cae58423f1f/deprecated-3.0.1.tar.gz", hash = "sha256:2f5a9fecc9961e26462846cf1e57f73a612b1d0b79c27dceeed8de647beadcee", size = 1074378, upload-time = "2026-10-30T11:15:39.954Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/f0/07de837adfa09d592747b82fd74316e88285d2d7057551f30e4b5ef81bd8/deprecated-3.0.1-py3-none-any.whl", hash = "sha256:eda314c115e8bc0fe52b90a6869e19240ac3cedb7449adfdba5981cf9ef693e1", size = 22191, upload-time = "2026-10-30T11:15:38.08Z" },
+]
+
+[[package]]
 name = "distro"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2106,6 +2118,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8c/c8/2a9c8e821c1b46c0f5459f0e0062084a21168942cf6189932a2a2f24858f/levenshtein-0.27.5-cp315-cp315t-win32.whl", hash = "sha256:f9dd311e93722460f53c7eea9c24e6bc23afdcf821e833835c4a6e9e2b59204a", size = 284034, upload-time = "2026-09-12T20:07:06.608Z" },
     { url = "https://files.pythonhosted.org/packages/bb/c6/97b0004ff92e272772233cd759d68c14299548201717b1877f1f13c60327/levenshtein-0.27.5-cp315-cp315t-win_amd64.whl", hash = "sha256:a1ea1fda2d20432f779a1f8b11dcdfd8bd4c295a64d7c36cedfb564b39b32e33", size = 293958, upload-time = "2026-09-12T20:07:08.002Z" },
     { url = "https://files.pythonhosted.org/packages/7b/7d/da381280d73ded330107feca2f2f0c8dd87d5e63ee37b8a576a60902c982/levenshtein-0.27.5-cp315-cp315t-win_arm64.whl", hash = "sha256:7dc83bad993ad49a70e7aa943321f1b25104e5c4e72016b0c7623fd09529d5fd", size = 463071, upload-time = "2026-09-12T20:07:09.466Z" },
+]
+
+[[package]]
+name = "limits"
+version = "5.8.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "deprecated" },
+    { name = "packaging" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/71/69/826a5d1f45426c68d8f6539f8d275c0e4fcaa57f0c017ec3100986558a41/limits-5.8.0.tar.gz", hash = "sha256:c9e0d74aed837e8f6f50d1fcebcf5fd8130957287206bc3799adaee5092655da", size = 226104, upload-time = "2026-02-05T07:17:35.859Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/98/cb5ca20618d205a09d5bec7591fbc4130369c7e6308d9a676a28ff3ab22c/limits-5.8.0-py3-none-any.whl", hash = "sha256:ae1b008a43eb43073c3c579398bd4eb4c795de60952532dc24720ab45e1ac6b8", size = 60954, upload-time = "2026-02-05T07:17:34.425Z" },
 ]
 
 [[package]]
@@ -4395,6 +4421,7 @@ guard-pii = [
     { name = "nemoguardrails", extra = ["sdd"] },
 ]
 mcp = [
+    { name = "limits" },
     { name = "mcp" },
 ]
 quran-detect = [
@@ -4402,6 +4429,7 @@ quran-detect = [
 ]
 serve = [
     { name = "fastapi" },
+    { name = "limits" },
     { name = "uvicorn" },
 ]
 
@@ -4410,6 +4438,7 @@ dev = [
     { name = "fastapi" },
     { name = "ipykernel" },
     { name = "langgraph-cli", extra = ["inmem"] },
+    { name = "limits" },
     { name = "mcp" },
     { name = "pytest" },
     { name = "ruff" },
@@ -4423,6 +4452,8 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "huggingface-hub", marker = "extra == 'guard-detector'", specifier = ">=2.7.0" },
     { name = "langgraph", specifier = ">=1.2.25" },
+    { name = "limits", marker = "extra == 'mcp'", specifier = ">=5.8,<6" },
+    { name = "limits", marker = "extra == 'serve'", specifier = ">=5.8,<6" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0" },
     { name = "nemoguardrails", marker = "extra == 'guard'", specifier = ">=0.25,<0.26" },
     { name = "nemoguardrails", extras = ["sdd"], marker = "extra == 'guard-pii'", specifier = ">=0.25,<0.26" },
@@ -4443,6 +4474,7 @@ dev = [
     { name = "fastapi", specifier = ">=0.168.0" },
     { name = "ipykernel", specifier = ">=7.4.0" },
     { name = "langgraph-cli", extras = ["inmem"], specifier = ">=0.5.0" },
+    { name = "limits", specifier = ">=5.8,<6" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.16.6" },

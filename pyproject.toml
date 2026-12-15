@@ -25,10 +25,12 @@ quran-detect = [
     "quran-detector>=0.0.2,<0.1",
 ]
 mcp = [
+    "limits>=5.8,<6",
     "mcp>=2.3.0",
 ]
 serve = [
     "fastapi>=0.168.0",
+    "limits>=5.8,<6",
     "uvicorn>=0.56.0",
 ]
 guard = [
@@ -52,6 +54,7 @@ dev = [
     "fastapi>=0.168.0",
     "ipykernel>=7.4.0",
     "langgraph-cli[inmem]>=0.5.0",
+    "limits>=5.8,<6",
     "mcp>=2.3.0",
     "pytest>=9.2.0",
     "ruff>=0.16.6",

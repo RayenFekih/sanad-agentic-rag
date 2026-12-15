@@ -110,6 +110,8 @@
           <option value="hadith">Hadith only</option>
         </select>
       </label>
+      <label>API key <input id="key" type="password" autocomplete="off" size="12"
+        placeholder="if required"></label>
       <label><input id="compare" type="checkbox"> Compare with</label>
       <select id="other" disabled aria-label="Effort to compare with"></select>
     </div>
@@ -144,6 +146,9 @@ function setup() {
   }
   $("effort").value = "medium";
   $("other").value = "minimal";
+  // The key stays in this tab only, and is sent only to this server.
+  $("key").value = sessionStorage.getItem("key") || "";
+  $("key").addEventListener("input", () => sessionStorage.setItem("key", $("key").value));
   $("compare").addEventListener("change", () => ($("other").disabled = !$("compare").checked));
   for (const example of EXAMPLES) {
     const button = el("button", { type: "button", dir: "auto" }, example);
@@ -194,9 +199,14 @@ async function run(body, shown, signal) {
   try {
     const response = await fetch("/api/ask/stream", {
       method: "POST", signal,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...($("key").value ? { authorization: `Bearer ${$("key").value}` } : {}),
+      },
       body: JSON.stringify(body),
     });
+    if (response.status === 401) throw new Error("this server needs a valid API key");
+    if (response.status === 429) throw new Error((await response.json()).detail);
     if (!response.ok) throw new Error(`the server answered ${response.status}`);
     let buffer = "";
     let ended = false;

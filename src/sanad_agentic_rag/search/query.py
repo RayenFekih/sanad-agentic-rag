@@ -21,6 +21,7 @@ from sanad_agentic_rag.models import (
     SearchResults,
     SourceRef,
     SourceType,
+    UpstreamError,
 )
 from sanad_agentic_rag.normalize import (
     BASMALA,
@@ -243,7 +244,9 @@ class Searcher:
         if self._send is None:
             key = self.settings.embedding_api_key
             if not key:
-                raise ValueError("SANAD_EMBEDDING_API_KEY is not set")
+                raise UpstreamError(
+                    "SANAD_EMBEDDING_API_KEY is not set", "the embedding API is not set up"
+                )
             self._send = openai_send(self.settings.embedding_base_url, key.get_secret_value())
         vector = self._send(model, [embedding_copy(query)])[0][0]
         if self._client is None:

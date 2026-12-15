@@ -1,7 +1,9 @@
 """An MCP server, so other agents can ask, search and look up records.
 
 It speaks MCP on stdin and stdout, so nothing here may print. `ask` runs the whole guarded
-workflow. `search` and the lookups use no chat model and no router.
+workflow. `search` and the lookups use no chat model and no router. There is no network address
+and so no key: only the program that starts the server can reach it. The same rate limit, cap on
+questions at once and daily token cap as the REST API still bound what an agent loop can spend.
 """
 
 from typing import Annotated, Any
@@ -14,6 +16,7 @@ from sanad_agentic_rag.config import Settings
 from sanad_agentic_rag.graph.answerer import Answerer
 from sanad_agentic_rag.models import Effort, SourceType
 from sanad_agentic_rag.search.query import Searcher
+from sanad_agentic_rag.serve.limits import Limits, Refused, tokens_spent
 from sanad_agentic_rag.serve.views import (
     FAILURES,
     MAX_QUESTION,
@@ -46,7 +49,16 @@ def _call(function, *args, **kwargs):
         raise ToolError(explain(error)[1]) from None
 
 
-def build_server(answerer: Answerer, searcher: Searcher) -> MCPServer:
+def _limited(limits: Limits) -> None:
+    """Count the call, or turn it away with a message the agent can read."""
+    try:
+        limits.hit("mcp")
+    except Refused as error:
+        raise ToolError(error.message) from None
+
+
+def build_server(answerer: Answerer, searcher: Searcher, limits: Limits | None = None) -> MCPServer:
+    limits = limits or Limits(Settings(_env_file=None))
     server = MCPServer("sanad-agentic-rag", instructions=INSTRUCTIONS)
 
     @server.tool(
@@ -58,8 +70,18 @@ def build_server(answerer: Answerer, searcher: Searcher) -> MCPServer:
     def ask(
         question: Query, effort: Effort | None = None, source: SourceType | None = None
     ) -> dict[str, Any]:
-        sources = [source] if source else None
-        return answer_view(_call(answerer.answer, question, sources, effort=effort))
+        _limited(limits)
+        try:
+            ticket = limits.begin()
+        except Refused as error:
+            raise ToolError(error.message) from None
+        tokens = 0
+        try:
+            answer = _call(answerer.answer, question, [source] if source else None, effort=effort)
+            tokens = tokens_spent(answer)
+        finally:
+            ticket.end(tokens)
+        return answer_view(answer)
 
     @server.tool(description="Search the Quran and hadith by meaning and words." + UNROUTED)
     def search(
@@ -67,6 +89,7 @@ def build_server(answerer: Answerer, searcher: Searcher) -> MCPServer:
         source: SourceType | None = None,
         top_k: Annotated[int | None, Field(ge=1, le=20)] = None,
     ) -> dict[str, Any]:
+        _limited(limits)
         sources = [source] if source else None
         return search_view(_call(searcher.search, query, sources, top_k=top_k))
 
@@ -87,5 +110,9 @@ def run(settings: Settings | None = None) -> None:
     """Serve over stdio until the client closes it."""
     settings = settings or Settings()
     searcher = Searcher(settings)
-    with Answerer(settings, searcher=searcher) as answerer:
-        build_server(answerer, searcher).run("stdio")
+    limits = Limits(settings)
+    try:
+        with Answerer(settings, searcher=searcher) as answerer:
+            build_server(answerer, searcher, limits).run("stdio")
+    finally:
+        limits.close()

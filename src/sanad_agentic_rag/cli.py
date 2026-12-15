@@ -117,8 +117,16 @@ def _parser() -> argparse.ArgumentParser:
         "mcp", help="serve ask, search and lookups to other agents over MCP (stdio)"
     )
 
-    serving = commands.add_parser("serve", help="serve the REST API on this machine only")
+    serving = commands.add_parser(
+        "serve", help="serve the REST API, on this machine only unless --host says otherwise"
+    )
     serving.add_argument("--port", type=int, default=8000)
+    serving.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="an address to listen on; anything but this machine needs SANAD_API_KEY and "
+        "SANAD_ALLOWED_HOSTS",
+    )
 
     review = commands.add_parser("review", help="review the retrieval test set in the browser")
     review.add_argument("--questions", type=Path, default=Path("eval/questions.jsonl"))
@@ -537,8 +545,10 @@ def run_serve(args: argparse.Namespace) -> int:
         print("serve needs its extra: uv sync --extra serve", file=sys.stderr)
         return 1
     try:
-        print(f"http://{api.HOST}:{args.port}  (Ctrl+C to stop)")
-        api.run(args.port)
+        settings = Settings()
+        api.check_bind(args.host, settings)
+        print(f"http://{args.host}:{args.port}  (Ctrl+C to stop)")
+        api.run(args.port, settings, args.host)
     except (ValueError, OSError, sqlite3.Error) as error:
         print(f"serve failed: {error}", file=sys.stderr)
         return 1

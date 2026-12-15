@@ -5,11 +5,21 @@ stays null. What a model wrote, the planner's queries and the reviewer's reasons
 it is left out unless asked for, and then sits apart under `trace`.
 """
 
+import logging
+
 import httpx
 from openai import OpenAIError
 from opensearchpy import OpenSearchException
 
-from sanad_agentic_rag.models import Answer, HadithResult, QuranResult, SearchResults
+from sanad_agentic_rag.models import (
+    Answer,
+    HadithResult,
+    QuranResult,
+    SearchResults,
+    UpstreamError,
+)
+
+log = logging.getLogger(__name__)
 
 MAX_QUESTION = 2000
 """Characters. A longer question is refused before anything is called."""
@@ -20,6 +30,10 @@ FAILURES = (OpenSearchException, OpenAIError, httpx.HTTPError, ValueError)
 
 def explain(error: Exception) -> tuple[int, str]:
     """An HTTP status and a message that is safe to send back: no traceback, address or key."""
+    if isinstance(error, UpstreamError):
+        # What the provider said can hold addresses and account details: it goes to the log only.
+        log.warning("a model API failed: %s", error)
+        return 502, error.public
     if isinstance(error, OpenSearchException):
         return 503, "the search index did not answer; is OpenSearch running?"
     if isinstance(error, OpenAIError | httpx.HTTPError):

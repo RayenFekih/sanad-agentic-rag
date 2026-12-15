@@ -39,7 +39,7 @@ class ServedSearcher(FakeSearcher):
         return HADITH
 
 
-def call(tool: str, arguments: dict, *, route: str = "search"):
+def call(tool: str, arguments: dict, *, route: str = "search", limits=None):
     """One tool call through a real MCP client, in memory."""
     searcher = ServedSearcher()
     agent = FakeAgent([[submit("answered", "A1")]], [[submit("answered", "H1")]])
@@ -56,7 +56,7 @@ def call(tool: str, arguments: dict, *, route: str = "search"):
         with Answerer(
             settings, searcher=searcher, router=router, chat=chat, agent=agent
         ) as answerer:
-            async with Client(build_server(answerer, searcher)) as client:
+            async with Client(build_server(answerer, searcher, limits)) as client:
                 return await client.call_tool(tool, arguments), await client.list_tools()
 
     result, listed = asyncio.run(run())
@@ -124,7 +124,7 @@ def test_a_failure_is_explained_without_internals(tool, arguments, said):
 # REST API
 
 
-def client(route: str = "search", searcher=None, quran=None, hadith=None):
+def client(route: str = "search", searcher=None, quran=None, hadith=None, router=None, **given):
     searcher = searcher or ServedSearcher()
     quran = quran if quran is not None else [[submit("answered", "A1")]] * 8
     hadith = hadith if hadith is not None else [[submit("answered", "H1")]] * 8
@@ -136,15 +136,21 @@ def client(route: str = "search", searcher=None, quran=None, hadith=None):
         calls = (quran if who == "A" else hadith)[turn]
         return Turn(calls=calls, prompt_tokens=10, completion_tokens=2)
 
-    def router(model, state, question):
+    def own_router(model, state, question):
         return Verdict(choice=route, probabilities={route: 0.9}, confidence=0.9)
+
+    router = router or own_router
 
     def chat(model, messages, response_format):
         return Reply(content="{}")
 
-    settings = Settings(_env_file=None, review_enabled=False)
+    settings = Settings(
+        _env_file=None,
+        review_enabled=False,
+        **({"max_concurrent_runs": 20, "rate_limit_per_minute": 1000} | given),
+    )
     answerer = Answerer(settings, searcher=searcher, router=router, chat=chat, agent=agent)
-    return TestClient(create_app(answerer, searcher, hosts=["testserver"]))
+    return TestClient(create_app(answerer, searcher, hosts=["testserver"], settings=settings))
 
 
 def events(response) -> list[tuple[str, dict]]:

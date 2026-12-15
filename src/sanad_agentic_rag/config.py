@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     """Any OpenAI-compatible Chat Completions API. Questions and found texts are sent to it."""
     chat_api_key: SecretStr | None = None
     chat_model: str = "gpt-6-luna"
+    chat_max_output_tokens: int = Field(default=8000, ge=256)
+    """The most tokens one chat call may write, thinking included. A reasoning model that spends
+    them all thinking returns nothing, so keep it generous."""
+    chat_timeout: float = Field(default=60, gt=0)
+    """Seconds to wait for one chat call."""
     plan_max_queries: int = Field(default=3, ge=1)
     """Search queries per source before its researcher starts: the question as asked, then the
     planner's. Each one is embedded."""
@@ -100,6 +105,22 @@ class Settings(BaseSettings):
     sent to it."""
     router_api_key: SecretStr | None = None
     router_model: str = "jev-latest"
+    api_key: SecretStr | None = None
+    """Set to require `Authorization: Bearer <key>` on every `/api` call. Required to serve on an
+    address other than this machine's."""
+    allowed_hosts: str = ""
+    """Comma-separated host names the REST API answers to, besides 127.0.0.1 and localhost.
+    Required when serving on another address."""
+    rate_limit_per_minute: int = Field(default=30, ge=1)
+    """`/api` calls a client may make a minute. A client is the key when one is set, else the
+    address."""
+    max_concurrent_runs: int = Field(default=4, ge=1)
+    """Questions answered at once, by everyone. More are turned away until one finishes."""
+    daily_token_cap: int | None = Field(default=None, ge=1)
+    """Chat tokens all questions may use in a day (UTC). Past it, `ask` is refused until the
+    next day; search and lookups use no chat model and carry on. Unset: no cap."""
+    usage_path: Path = Path("data/usage.db")
+    """Where the day's tokens are counted, so that a restart does not reset them."""
     guard_horizon: bool = False
     """Screen each message with a small classifier run on this machine's CPU before the router.
     Needs the extra `guard-detector`; the model, about 675 MB, downloads on first use."""
