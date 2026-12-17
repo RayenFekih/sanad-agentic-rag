@@ -2,15 +2,18 @@
 # requires-python = ">=3.12"
 # dependencies = ["pillow>=11", "playwright>=1.50"]
 # ///
+# ruff: noqa: E501  -- long SVG strings and icon paths
 """Draws the README's animated diagram of the flow: `uv run docs/diagram.py`.
 
 Frames are rendered in an installed browser (Edge by default), which shapes Arabic correctly.
 Nothing here quotes a source: the answer shows references only. `--still FILE` writes only the
-full diagram, as a PNG. `--demo FILE` takes the demo page's screenshot against a fake server that
-plays a few steps and then waits: no data, no API calls.
+full diagram, as a PNG. `--social FILE` writes a taller, simpler animation with the guards and the
+open-source stack added, for sharing. `--demo FILE` takes the demo page's screenshot against a
+fake server that plays a few steps and then waits: no data, no API calls.
 """
 
 import argparse
+import ast
 import io
 import json
 import threading
@@ -343,14 +346,269 @@ def demo(output: Path, browser_name: str) -> None:
     server.shutdown()
 
 
+PURPLE, PURPLE_FILL = "#6d28d9", "#f3edfb"
+SOCIAL_W, SOCIAL_H = 1080, 1350
+
+
+def icons() -> dict[str, tuple[str, str]]:
+    """Logo paths (Simple Icons, CC0) from architecture.py, read without running it."""
+    tree = ast.parse((Path(__file__).with_name("architecture.py")).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "ICONS":
+            return ast.literal_eval(node.value)
+    raise SystemExit("ICONS not found in architecture.py")
+
+
+def glyph(name, x, y, size, color=PURPLE) -> str:
+    """A logo, or one of our own line icons, in a 24 x 24 box scaled to `size`."""
+    own = {
+        "shield": '<path d="M12 1.5 21 5v6c0 6-4 10-9 12-5-2-9-6-9-12V5z"/><path d="m8 12 3 3 5-6"/>',
+        "lock": '<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+        "card": '<rect x="2" y="4" width="20" height="16" rx="3"/><circle cx="8.5" cy="11" r="2.2"/>'
+        '<path d="M5 17c.8-2 2-2.6 3.5-2.6S11 15 12 17M14 9.500h5M14 13h5"/>',
+    }
+    scale = size / 24
+    if name in own:
+        return (
+            f'<g transform="translate({x} {y}) scale({scale})" fill="none" stroke="{color}" '
+            f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{own[name]}</g>'
+        )
+    fill, path = icons()[name]
+    return f'<path transform="translate({x} {y}) scale({scale})" fill="{fill}" d="{path}"/>'
+
+
+def social_step(name, x, y, w, h, title, note, state: State) -> str:
+    return (
+        box(x, y, w, h, name in state.active)
+        + text(x + w / 2, y + h / 2 - 2, title, 21, weight=600)
+        + text(x + w / 2, y + h / 2 + 21, note, 15, SOFT)
+    )
+
+
+def guard(name, x, icon, title, lines, state: State) -> str:
+    lit = name in state.active
+    parts = [box(x, 225, 210, 110, lit, PURPLE, PURPLE_FILL, 12), glyph(icon, x + 90, 233, 30)]
+    parts.append(text(x + 105, 287, title, 19, PURPLE, 700))
+    for number, line in enumerate(lines):
+        parts.append(text(x + 105, 307 + number * 17, line, 14, SOFT))
+    return "".join(parts)
+
+
+def social_researcher(name, x, color, title, note, tools, state: State) -> str:
+    parts = [
+        box(x, 590, 480, 270, name in state.active, color, "#fbfcfe", 18),
+        robot(x + 22, 608, color),
+        text(x + 76, 630, title, 22, color, 700, "start"),
+        text(x + 76, 652, note, 14, SOFT, anchor="start"),
+        text(x + 22, 688, "TOOLS IT CHOOSES FROM", 12, SOFT, 600, "start"),
+    ]
+    for number, tool in enumerate([*tools, "submit"]):
+        wide = tool == "submit"
+        left, top = (
+            x + 22 + (0 if wide else number % 2 * 222),
+            698 + (2 if wide else number // 2) * 42,
+        )
+        on = f"{name}:{tool}" in state.tools
+        parts.append(box(left, top, 436 if wide else 212, 34, on, color, color, 9))
+        label = "submit: status + labels only" if wide else tool
+        parts.append(
+            text(left + (218 if wide else 106), top + 23, label, 15, PAPER if on else INK,
+                 600 if on else 400, extra='font-family="Consolas, monospace"')
+        )  # fmt: skip
+    parts.append(glyph("opensearch", x + 22, 826, 20) + glyph("sqlite", x + 52, 826, 20))
+    parts.append(
+        text(x + 84, 842, "OpenSearch + SQLite, on your machine", 14, SOFT, anchor="start")
+    )
+    return "".join(parts)
+
+
+def social_svg(state: State) -> str:
+    width, height = SOCIAL_W, SOCIAL_H
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        'font-family="Segoe UI, Arial, sans-serif">',
+        f'<defs><marker id="head" markerWidth="9" markerHeight="9" refX="7" refY="4.5" '
+        f'orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="{SOFT}"/></marker></defs>',
+        f'<rect width="{width}" height="{height}" fill="{PAPER}"/>',
+        glyph("shield", 36, 26, 50),
+        text(100, 60, "sanad-agentic-rag", 34, INK, 700, "start"),
+        text(100, 86, "Agentic RAG over sensitive sources · open source end to end", 17, SOFT,
+             anchor="start"),
+        text(1040, 135, "Effort (minimal · low · medium · high) decides how much runs", 14, SOFT,
+             anchor="end"),
+        box(58, 105, 235, 50, "question" in state.active),
+        text(175, 140, QUESTION, 24, weight=600, extra='direction="rtl"'),
+        # Guardrails band.
+        f'<rect x="44" y="180" width="992" height="175" rx="16" fill="#fcfaff" stroke="{PURPLE}" '
+        'stroke-width="1.5"/>',
+        glyph("shield", 972, 190, 24),
+        text(962, 208, "GUARDRAILS · before anything is searched", 14, PURPLE, 700, "end"),
+        guard("access", 58, "lock", "Access limits", ["API key · rate limit", "token cap"], state),
+        guard("nemo", 313, "nvidia", "NeMo Guardrails", ["fake system messages", "tool-call checks"],
+              state),
+        guard("presidio", 568, "card", "Presidio", ["masks emails and", "phone numbers"], state),
+        guard("classifier", 823, "onnx", "Classifier", ["prompt injection", "ONNX, on CPU"], state),
+        # Main path.
+        arrow("175,155 175,223"),
+        arrow("268,280 311,280"),
+        arrow("523,280 566,280"),
+        arrow("778,280 821,280"),
+        arrow("928,337 928,368 278,368 278,383"),
+        arrow("498,420 578,420"),
+        arrow("800,455 800,472 540,472 540,488"),
+        arrow("540,550 540,570 284,570 284,588"),
+        arrow("540,550 540,570 796,570 796,588"),
+        arrow("284,862 284,875 540,875 540,888"),
+        arrow("796,862 796,875 540,875 540,888"),
+        arrow("540,950 540,973"),
+        arrow("540,1035 540,1058"),
+        # Reviewer loops, and the shortcuts that never reach a researcher.
+        arrow("750,920 960,920 960,864", dashed=True),
+        arrow("330,920 130,920 130,864", dashed=True),
+        text(230, 943, "one more search,", 13, SOFT),
+        text(230, 960, "with a reason", 13, SOFT),
+        text(850, 943, "one more search,", 13, SOFT),
+        text(850, 960, "with a reason", 13, SOFT),
+        arrow("58,420 14,420 14,1160 42,1160", dashed=True),
+        arrow("1036,268 1066,268 1066,1135 1038,1135", dashed=True),
+        '<polyline points="1020,420 1066,420" fill="none" stroke="#66737f" stroke-width="2" '
+        'stroke-dasharray="6 6"/>',
+        text(0, 0, "reference or phrase: no model", 13, SOFT,
+             extra='transform="translate(31 760) rotate(-90)"'),
+        text(0, 0, "refused: fixed message", 13, SOFT,
+             extra='transform="translate(1051 700) rotate(-90)"'),
+        social_step("lookup", 58, 385, 440, 70, "Lookup", "2:255 or a «quoted phrase»: no model", state),
+        social_step("router", 580, 385, 440, 70, "Router", "8 routes · 6 are fixed refusals", state),
+        social_step("planner", 290, 490, 500, 60, "Planner", "your question + up to 2 queries per source", state),
+        social_researcher("quran", 44, QURAN, "Quran researcher", "ayat with al-Muyassar tafsir",
+                          ["search_ayat", "find_phrase", "get_ayah", "get_context"], state),
+        social_researcher("hadith", 556, HADITH, "Hadith researcher", "HadeethEnc records and grades",
+                          ["search_hadith", "find_phrase", "get_hadith", "browse_categories"], state),
+        social_step("reviewer", 330, 890, 420, 60, "Reviewer", "reads both picks · never selects", state),
+        social_step("checks", 330, 975, 420, 60, "Checks in code", "only offered labels · grade order · budgets", state),
+        box(44, 1060, 992, 150, "answer" in state.active, radius=18),
+        text(540, 1090, "Answer", 21, weight=600),
+        text(540, 1112, "all text is copied from the database, never written by a model", 15, SOFT),
+    ]  # fmt: skip
+    for number, (color, title, note) in enumerate(CARDS[: state.cards]):
+        left = 76 + number * 332
+        parts.append(box(left, 1130, 264, 66, True, color, PAPER, 12))
+        parts.append(text(left + 132, 1157, title, 19, color, 700))
+        parts.append(text(left + 132, 1183, note, 14, SOFT))
+    stack = [("langgraph", "LangGraph"), ("opensearch", "OpenSearch"), ("sqlite", "SQLite"),
+             ("nvidia", "NeMo Guardrails"), ("card", "Presidio"), ("onnx", "ONNX Runtime"),
+             ("fastapi", "FastAPI"), ("modelcontextprotocol", "MCP"), ("python", "Python")]  # fmt: skip
+    parts.append(text(44, 1246, "BUILT WITH OPEN SOURCE · models: bring your own OpenAI-compatible API",
+                      13, SOFT, 600, "start"))  # fmt: skip
+    for number, (name, label) in enumerate(stack):
+        centre = 44 + 55 + number * 110
+        parts.append(glyph(name, centre - 17, 1262, 34))
+        parts.append(text(centre, 1318, label, 13, INK))
+    for x, y in state.dots:
+        parts.append(f'<circle cx="{x}" cy="{y}" r="11" fill="{ACCENT}" opacity="0.25"/>')
+        parts.append(f'<circle cx="{x}" cy="{y}" r="6" fill="{ACCENT}"/>')
+    return "".join(parts) + "</svg>"
+
+
+def social_timeline() -> list[tuple[State, int]]:
+    """One example run through the guards and the agents, as (frame, milliseconds)."""
+    frames: list[tuple[State, int]] = [(State(), 2500)]
+
+    def show(milliseconds, **changes):
+        changes.setdefault("cards", 0)
+        frames.append((State(**changes), milliseconds))
+
+    def travel(*paths, steps=4, **changes):
+        for number in range(1, steps + 1):
+            show(60, dots=[along(path, number / steps) for path in paths], **changes)
+
+    show(700, active={"question"})
+    travel([(175, 155), (175, 225)], steps=3)
+    path = [(268, 280), (311, 280)]
+    for name, after in [("access", path), ("nemo", [(523, 280), (566, 280)]),
+                        ("presidio", [(778, 280), (821, 280)]), ("classifier", None)]:  # fmt: skip
+        show(750, active={name})
+        if after:
+            travel(after, steps=2)
+    travel([(928, 337), (928, 368), (278, 368), (278, 385)], steps=8)
+    show(800, active={"lookup"})
+    travel([(498, 420), (580, 420)], steps=3)
+    show(900, active={"router"})
+    travel([(800, 455), (800, 472), (540, 472), (540, 490)], steps=5)
+    show(1000, active={"planner"})
+    travel([(540, 550), (540, 570), (284, 570), (284, 590)],
+           [(540, 550), (540, 570), (796, 570), (796, 590)], steps=7)  # fmt: skip
+    both = {"quran", "hadith"}
+    show(1000, active=both, tools={"quran:search_ayat", "hadith:search_hadith"})
+    show(1000, active=both, tools={"quran:get_context", "hadith:search_hadith"})
+    show(1000, active=both, tools={"quran:get_context", "hadith:get_hadith"})
+    show(1000, active=both, tools={"quran:submit", "hadith:submit"})
+    up = [
+        [(284, 862), (284, 875), (540, 875), (540, 890)],
+        [(796, 862), (796, 875), (540, 875), (540, 890)],
+    ]
+    travel(*up, steps=6)
+    show(1200, active={"reviewer"})
+    travel([(750, 920), (960, 920), (960, 864)], steps=6)
+    show(900, active={"hadith"}, tools={"hadith:search_hadith"})
+    show(800, active={"hadith"}, tools={"hadith:submit"})
+    travel(up[1], steps=5)
+    show(600, active={"reviewer"})
+    travel([(540, 950), (540, 975)], steps=3)
+    show(1000, active={"checks"})
+    travel([(540, 1035), (540, 1060)], steps=3)
+    for cards in range(1, len(CARDS) + 1):
+        show(600, active={"answer"}, cards=cards)
+    show(3000, active={"answer"}, cards=len(CARDS))
+    return frames
+
+
+def write_gif(images, durations, output: Path, shrink=1) -> None:
+    """One palette for all frames, taken from all of them, so nothing flickers or fades."""
+    width, height = images[0].size
+    small = (width // shrink, height // shrink)
+    sheet = Image.new("RGB", (small[0], small[1] * len(images)))
+    for number, image in enumerate(images):
+        sheet.paste(image.resize(small, Image.Resampling.BOX) if shrink > 1 else image,
+                    (0, small[1] * number))  # fmt: skip
+    palette = sheet.quantize(colors=255, method=Image.Quantize.MAXCOVERAGE)
+    quantized = [i.quantize(palette=palette, dither=Image.Dither.NONE) for i in images]
+    quantized[0].save(
+        output,
+        save_all=True,
+        append_images=quantized[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+    )
+    print(f"{output}: {len(images)} frames, {output.stat().st_size / 1024:,.0f} KB")
+
+
+def social(output: Path, browser_name: str) -> None:
+    frames = social_timeline()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=browser_name)
+        page = browser.new_page(viewport={"width": SOCIAL_W, "height": SOCIAL_H})
+        images = []
+        for state, _ in frames:
+            page.set_content(f'<body style="margin:0">{social_svg(state)}</body>')
+            images.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB"))
+        browser.close()
+    write_gif(images, [milliseconds for _, milliseconds in frames], output, shrink=2)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="msedge", help="msedge or chrome")
     parser.add_argument("--still", type=Path, help="write only the full diagram, as a PNG")
+    parser.add_argument("--social", type=Path, help="write only the animation for sharing")
     parser.add_argument("--demo", type=Path, help="write only the demo page's screenshot")
     args = parser.parse_args()
     if args.demo:
         demo(args.demo, args.browser)
+        return
+    if args.social:
+        social(args.social, args.browser)
         return
     frames = [(State(), 0)] if args.still else timeline()
     with sync_playwright() as playwright:
@@ -364,21 +622,7 @@ def main() -> None:
     if args.still:
         images[0].save(args.still)
         return
-    # One palette for all frames, taken from all of them, so nothing flickers or fades.
-    sheet = Image.new("RGB", (WIDTH, HEIGHT * len(images)))
-    for number, image in enumerate(images):
-        sheet.paste(image, (0, HEIGHT * number))
-    palette = sheet.quantize(colors=255, method=Image.Quantize.MAXCOVERAGE)
-    quantized = [i.quantize(palette=palette, dither=Image.Dither.NONE) for i in images]
-    quantized[0].save(
-        OUTPUT,
-        save_all=True,
-        append_images=quantized[1:],
-        duration=[milliseconds for _, milliseconds in frames],
-        loop=0,
-        optimize=True,
-    )
-    print(f"{OUTPUT}: {len(images)} frames, {OUTPUT.stat().st_size / 1024:,.0f} KB")
+    write_gif(images, [milliseconds for _, milliseconds in frames], OUTPUT)
 
 
 if __name__ == "__main__":

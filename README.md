@@ -11,7 +11,7 @@ reference, grade and attribution, or is a fixed message.
 ## How a question is answered
 
 <p align="center">
-  <img src="docs/flow.gif" width="720" alt="A question passes a lookup, a router and a planner. A Quran researcher and a hadith researcher then use their tools in parallel, a reviewer may ask for one more search, code checks the picks, and the answer is built from stored records.">
+  <img src="docs/linkedin.gif" width="640" alt="A question passes the guardrails (access limits, NeMo Guardrails, Presidio, a prompt-injection classifier), then a lookup, a router and a planner. A Quran researcher and a hadith researcher use their tools in parallel, a reviewer may ask for one more search, code checks the picks, and the answer is built from stored records. The open-source stack is listed underneath.">
 </p>
 
 A reference like `2:255` or a quoted phrase is looked up directly with no model. Anything else goes

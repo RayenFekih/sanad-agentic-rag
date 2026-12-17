@@ -44,6 +44,7 @@ Three pictures are generated, so they can be redrawn after a change:
 
 | File | Made by | Run |
 |---|---|---|
-| [flow.gif](flow.gif), the animated flow | [diagram.py](diagram.py) | `uv run docs/diagram.py` (uses an installed Edge, or `--browser chrome`) |
+| [linkedin.gif](linkedin.gif), the animated flow with the guards and the stack | [diagram.py](diagram.py) | `uv run docs/diagram.py --social docs/linkedin.gif` |
+| [flow.gif](flow.gif), the older, flow-only animation | [diagram.py](diagram.py) | `uv run docs/diagram.py` (uses an installed Edge, or `--browser chrome`) |
 | [demo.png](demo.png), the demo page mid-run | [diagram.py](diagram.py) | `uv run docs/diagram.py --demo docs/demo.png` (a fake server, no API calls) |
 | [architecture.svg](architecture.svg), the layers and frameworks | [architecture.py](architecture.py) | `python docs/architecture.py` (no dependencies) |
